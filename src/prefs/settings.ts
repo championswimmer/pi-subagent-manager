@@ -20,6 +20,9 @@ export type SubagentMode = (typeof SUBAGENT_MODES)[number];
 export const WIDGET_MODES = ["full", "minimal"] as const;
 export type WidgetMode = (typeof WIDGET_MODES)[number];
 
+export const THREAD_LIMIT_POLICIES = ["error", "reap", "rotate"] as const;
+export type ThreadLimitPolicy = (typeof THREAD_LIMIT_POLICIES)[number];
+
 const COST_DISPLAY_MODES = ["pi-footer-event", "pi-footer-status", "pi-status"] as const;
 export type CostDisplayMode = (typeof COST_DISPLAY_MODES)[number];
 
@@ -78,6 +81,7 @@ export interface ManagerSettings {
   maxLevels: number;
   maxConcurrent: number;
   maxThreads: number;
+  threadLimitPolicy: ThreadLimitPolicy;
   modelSelection: ModelSelectionMode;
 }
 
@@ -85,6 +89,7 @@ export const DEFAULT_MANAGER_SETTINGS: ManagerSettings = {
   maxLevels: 3,
   maxConcurrent: 16,
   maxThreads: 64,
+  threadLimitPolicy: "error",
   modelSelection: "pick-first-scoped",
   subagentMode: "opportunistic",
   toolFiltering: "all-except-blocked",
@@ -124,6 +129,7 @@ const KEYS = [
   "housekeepingEnabled",
   "forkHistorySummaries",
   "housekeepingModel",
+  "threadLimitPolicy",
 ] as const;
 const MAX_LEVELS = 32;
 
@@ -189,6 +195,7 @@ function requirement(key: (typeof KEYS)[number]): string {
   if (key === "housekeepingModel") return "housekeepingModel must be empty or provider/model-id";
   if (key === "subagentMode") return "subagentMode must be off, opportunistic or orchestration";
   if (key === "widgetMode") return "widgetMode must be full or minimal";
+  if (key === "threadLimitPolicy") return "threadLimitPolicy must be error, reap or rotate";
   if (key === "costDisplay")
     return "costDisplay must be pi-footer-event, pi-footer-status or pi-status";
   if (key === "costValue") return "costValue must be subagents or total";
@@ -239,7 +246,10 @@ function parseSettings(content: string): Partial<ManagerSettings> {
       continue;
     }
     if (key === "subagentExtensions") {
-      if (typeof value !== "boolean" && !(Array.isArray(value) && value.every(isExtensionSelectionPath)))
+      if (
+        typeof value !== "boolean" &&
+        !(Array.isArray(value) && value.every(isExtensionSelectionPath))
+      )
         throw new Error(requirement(key));
       layer.subagentExtensions =
         typeof value === "boolean" ? value : [...new Set(value as string[])].sort();
@@ -264,6 +274,12 @@ function parseSettings(content: string): Partial<ManagerSettings> {
     if (key === "widgetMode") {
       if (!WIDGET_MODES.includes(value as WidgetMode)) throw new Error(requirement(key));
       layer.widgetMode = value as WidgetMode;
+      continue;
+    }
+    if (key === "threadLimitPolicy") {
+      if (!THREAD_LIMIT_POLICIES.includes(value as ThreadLimitPolicy))
+        throw new Error(requirement(key));
+      layer.threadLimitPolicy = value as ThreadLimitPolicy;
       continue;
     }
     if (key === "costDisplay") {

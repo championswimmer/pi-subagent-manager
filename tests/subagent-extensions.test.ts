@@ -74,7 +74,9 @@ test("configured extension discovery respects trust, exclusions, packages and ma
     }),
   );
   const discover = (projectTrusted: boolean) =>
-    discoverSubagentExtensions({ cwd, agentDir, projectTrusted }).then((files) => files.map(({ path }) => path));
+    discoverSubagentExtensions({ cwd, agentDir, projectTrusted }).then((files) =>
+      files.map(({ path }) => path),
+    );
   const expected = [user, configured, path.join(localPackage, "entry.ts")].sort();
   assert.deepEqual((await discover(false)).sort(), expected);
   assert.deepEqual((await discover(true)).sort(), expected, "project exclusion honored");
@@ -116,7 +118,10 @@ test("configured discovery skips missing packages rather than installing them", 
 });
 
 test("selection intersects trusted discovery and preserves legacy all/none", () => {
-  const available = [{ id: "/a.ts", path: "/a.ts" }, { id: ".pi/b.ts", path: "/b.ts" }];
+  const available = [
+    { id: "/a.ts", path: "/a.ts" },
+    { id: ".pi/b.ts", path: "/b.ts" },
+  ];
   assert.deepEqual(selectSubagentExtensions(available, true), ["/a.ts", "/b.ts"]);
   assert.deepEqual(selectSubagentExtensions(available, false), []);
   assert.deepEqual(selectSubagentExtensions(available, []), []);
@@ -132,9 +137,13 @@ test("a global selection is portable between agent directories", async (t) => {
   const dirs = ["alice", "bob"].map((name) => path.join(root, name));
   for (const agentDir of dirs) {
     await mkdir(path.join(agentDir, "extensions"), { recursive: true });
-    await writeFile(path.join(agentDir, "extensions", "portable.ts"), "export default function() {}");
+    await writeFile(
+      path.join(agentDir, "extensions", "portable.ts"),
+      "export default function() {}",
+    );
   }
-  const discover = (agentDir: string) => discoverSubagentExtensions({ cwd, agentDir, projectTrusted: false });
+  const discover = (agentDir: string) =>
+    discoverSubagentExtensions({ cwd, agentDir, projectTrusted: false });
   const saved = (await discover(dirs[0]!)).map(({ id }) => id);
   assert.deepEqual(saved, ["$PI_CODING_AGENT_DIR/extensions/portable.ts"]);
   assert.deepEqual(selectSubagentExtensions(await discover(dirs[1]!), saved), [
@@ -154,7 +163,11 @@ test("the same project selection loads the local copy from either worktree", asy
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, "export default function() {}");
   }
-  const first = await discoverSubagentExtensions({ cwd: worktrees[0]!, agentDir, projectTrusted: true });
+  const first = await discoverSubagentExtensions({
+    cwd: worktrees[0]!,
+    agentDir,
+    projectTrusted: true,
+  });
   const saved = first.map((file) => file.id);
   assert.deepEqual(saved, [id]);
 
@@ -202,7 +215,9 @@ test("auto-discovery includes standalone TS/JS and subdir entry points without c
       path.join(base, file),
     );
   const discover = (projectTrusted: boolean) =>
-    discoverSubagentExtensions({ cwd, agentDir, projectTrusted }).then((files) => files.map(({ path }) => path));
+    discoverSubagentExtensions({ cwd, agentDir, projectTrusted }).then((files) =>
+      files.map(({ path }) => path),
+    );
   assert.deepEqual((await discover(false)).sort(), entries(userDir).sort());
   assert.deepEqual(
     (await discover(true)).sort(),

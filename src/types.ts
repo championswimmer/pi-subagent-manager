@@ -1,6 +1,14 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { HistoryCapsule, HistoryObservation } from "./orch/history.ts";
+import type { ThreadLimitPolicy } from "./prefs/settings.ts";
+
+export interface ThreadEviction {
+  policy: Exclude<ThreadLimitPolicy, "error">;
+  retained: number;
+  maxThreads: number;
+  paths: string[];
+}
 
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
@@ -274,6 +282,8 @@ export interface ManagerOptions {
   onEvent?(event: ThreadEvent): void;
   /** Called after each live activity of an active agent. Failures are ignored. */
   onActivity?(activity: ThreadActivity): void;
+  /** Called after a thread limit policy evicted agents for a new spawn. Failures are ignored. */
+  onThreadsEvicted?(eviction: ThreadEviction): void;
   /** Notification failures are diagnostic only; they must never interrupt a runner. */
   onEventError?(error: unknown, event: ThreadEvent): void;
   /** Maximum levels including the main conversation as L1; defaults to 3. */
@@ -281,5 +291,6 @@ export interface ManagerOptions {
   /** @deprecated Internal legacy path-depth override; prefer maxLevels. */
   maxDepth?: number;
   maxThreads?: number;
+  threadLimitPolicy?: ThreadLimitPolicy;
   maxConcurrent?: number;
 }

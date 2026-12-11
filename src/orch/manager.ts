@@ -115,13 +115,20 @@ export class ThreadManager {
 
   /** Preview eligible completed sessions without changing retained records. */
   reapCandidates(only?: readonly string[]): string[] {
+    return this.settledCandidates(["completed"], only);
+  }
+
+  private settledCandidates(
+    states: readonly ThreadView["state"][],
+    only?: readonly string[],
+  ): string[] {
     this.assertLive();
     const records = [...this.records.values()];
     const eligible = new Set(
       records
         .filter((record) => !only || only.includes(record.view.path))
         .filter(
-          (record) => record.view.state === "completed" && (!record.initializing || record.driver),
+          (record) => states.includes(record.view.state) && (!record.initializing || record.driver),
         )
         .filter(
           (record) =>
@@ -148,17 +155,48 @@ export class ThreadManager {
 
   /** Revalidate an optional confirmed snapshot before forgetting sessions. */
   reap(only?: readonly string[]): string[] {
-    const reaped: string[] = [];
-    for (const path of this.reapCandidates(only)) {
-      const record = this.records.get(path)!;
-      this.clearTimeout(record);
-      record.detachTranscript?.();
-      record.transcriptListeners?.clear();
-      record.driver?.dispose();
-      this.records.delete(record.view.path);
-      reaped.push(record.view.path);
-    }
+    const reaped = this.reapCandidates(only);
+    for (const path of reaped) this.forget(path);
     return reaped;
+  }
+
+  private forget(path: string): void {
+    const record = this.records.get(path)!;
+    this.clearTimeout(record);
+    record.detachTranscript?.();
+    record.transcriptListeners?.clear();
+    record.driver?.dispose();
+    this.records.delete(path);
+  }
+
+  private evict(paths: string[], maxThreads: number): void {
+    const retained = this.records.size;
+    for (const path of paths) this.forget(path);
+    try {
+      this.options.onThreadsEvicted?.({
+        policy: this.options.threadLimitPolicy === "rotate" ? "rotate" : "reap",
+        retained,
+        maxThreads,
+        paths,
+      });
+    } catch {
+      /* A notice must never fail the spawn that freed the slot. */
+    }
+  }
+
+  /** Oldest settled leaves outside the new thread's ancestry; completed before paused/stopped. */
+  private threadsToEvict(spawnPath: string, count: number): string[] {
+    const policy = this.options.threadLimitPolicy ?? DEFAULT_MANAGER_SETTINGS.threadLimitPolicy;
+    if (policy === "error") return [];
+    const paths = [...this.records.keys()];
+    const evictable = (path: string) =>
+      !isDescendant(spawnPath, path) && !paths.some((other) => isDescendant(other, path));
+    return [
+      ...this.reapCandidates(),
+      ...(policy === "rotate" ? this.settledCandidates(["paused", "stopped"]) : []),
+    ]
+      .filter(evictable)
+      .slice(0, count);
   }
 
   /** Bind authority once; models and the user UI share this small composable service. */
@@ -337,12 +375,18 @@ export class ThreadManager {
         : level > maxLevels
     )
       throw new Error("Agent depth limit reached");
-    if (this.records.size >= (this.options.maxThreads ?? DEFAULT_MANAGER_SETTINGS.maxThreads))
+    const maxThreads = this.options.maxThreads ?? DEFAULT_MANAGER_SETTINGS.maxThreads;
+    const evictions =
+      this.records.size >= maxThreads
+        ? this.threadsToEvict(path, this.records.size - maxThreads + 1)
+        : [];
+    if (this.records.size - evictions.length >= maxThreads)
       throw new Error("Total thread limit reached");
     this.assertCapacity();
     const type = structuredClone(this.options.getType(args.type));
     const parentRecord = parent && parent !== "/root" ? this.record(parent) : undefined;
     this.assertStartableAncestors(path);
+    if (evictions.length) this.evict(evictions, maxThreads);
     // Reservation is synchronous: subtree cancellation sees children even during lazy parent reopen.
     const compactHistory = !!parent && this.options.forkHistorySummaries === true;
     const snapshot = compactHistory

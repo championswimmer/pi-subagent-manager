@@ -12,6 +12,7 @@ import type {
   SavedThread,
   SavedThreadView,
   ThreadEvent,
+  ThreadEviction,
   TranscriptSnapshot,
 } from "../src/types.ts";
 
@@ -1041,6 +1042,191 @@ test("confirmed reap revalidates resumed descendants and preserves their ancesto
   await manager.steer("/root", "/root/parent/child", "Continue");
   assert.deepEqual(manager.reap(candidates), []);
   assert.equal(manager.list().length, 2);
+  await manager.shutdown();
+});
+
+const paths = (manager: ThreadManager) => manager.list().map((thread) => thread.path);
+const spawnNew = (manager: ThreadManager, path = "new") =>
+  manager.spawn("/root", { path, type: "worker", task: path, wait: false });
+
+test("thread limit policy defaults to error and keeps every retained thread", async () => {
+  for (const extra of [{}, { threadLimitPolicy: "error" as const }]) {
+    const { manager } = fixture({ maxThreads: 1, ...extra });
+    manager.restore([saved("/root/done", { state: "completed" })]);
+    await assert.rejects(spawnNew(manager), /^Error: Total thread limit reached$/);
+    assert.deepEqual(paths(manager), ["/root/done"]);
+    await manager.shutdown();
+  }
+});
+
+test("reap policy frees one slot from the oldest completed agent", async () => {
+  const { manager } = fixture({ maxThreads: 3, threadLimitPolicy: "reap" });
+  manager.restore([
+    saved("/root/paused", { state: "paused", createdAt: 0 }),
+    saved("/root/newer", { state: "completed", createdAt: 2 }),
+    saved("/root/older", { state: "completed", createdAt: 1 }),
+  ]);
+  await spawnNew(manager);
+  assert.deepEqual(paths(manager), ["/root/paused", "/root/newer", "/root/new"]);
+  await assert.rejects(
+    manager.steer("/root", "/root/older", "Continue"),
+    /Unknown thread/,
+    "evicted agents cannot be resumed",
+  );
+  await manager.shutdown();
+});
+
+test("reap policy never evicts paused or stopped agents", async () => {
+  const { manager } = fixture({ maxThreads: 2, threadLimitPolicy: "reap" });
+  manager.restore([
+    saved("/root/paused", { state: "paused" }),
+    saved("/root/stopped", { state: "stopped" }),
+  ]);
+  await assert.rejects(spawnNew(manager), /Total thread limit reached/);
+  assert.deepEqual(paths(manager), ["/root/paused", "/root/stopped"]);
+  await manager.shutdown();
+});
+
+test("reap policy evicts only enough agents after maxThreads is lowered", async () => {
+  const { manager } = fixture({ maxThreads: 2, threadLimitPolicy: "reap" });
+  manager.restore([
+    saved("/root/a", { state: "completed", createdAt: 1 }),
+    saved("/root/b", { state: "completed", createdAt: 2 }),
+    saved("/root/c", { state: "completed", createdAt: 3 }),
+  ]);
+  await spawnNew(manager);
+  assert.deepEqual(paths(manager), ["/root/c", "/root/new"]);
+  await manager.shutdown();
+});
+
+test("rotate policy prefers completed agents, then the oldest paused or stopped agent", async () => {
+  const { manager } = fixture({ maxThreads: 3, threadLimitPolicy: "rotate" });
+  manager.restore([
+    saved("/root/paused", { state: "paused", createdAt: 1 }),
+    saved("/root/stopped", { state: "stopped", createdAt: 2 }),
+    saved("/root/done", { state: "completed", createdAt: 3 }),
+  ]);
+  await spawnNew(manager, "first");
+  assert.deepEqual(paths(manager), ["/root/paused", "/root/stopped", "/root/first"]);
+  await manager.scope("/root").stop("/root/first");
+  await spawnNew(manager, "second");
+  assert.deepEqual(paths(manager), ["/root/stopped", "/root/first", "/root/second"]);
+  await manager.shutdown();
+});
+
+test("rotate policy keeps ancestors of retained agents and of the new agent", async () => {
+  const { manager } = fixture({ maxLevels: 4, maxThreads: 2, threadLimitPolicy: "rotate" });
+  manager.restore([
+    saved("/root/tree", { state: "paused", createdAt: 0 }),
+    saved("/root/tree/leaf", { state: "paused", createdAt: 1 }),
+  ]);
+  await assert.rejects(
+    manager.spawn("/root", { path: "/root/tree/leaf/next", type: "worker", task: "next" }),
+    /Total thread limit reached/,
+  );
+  assert.deepEqual(paths(manager), ["/root/tree", "/root/tree/leaf"]);
+  await spawnNew(manager);
+  assert.deepEqual(paths(manager), ["/root/tree", "/root/new"]);
+  await manager.shutdown();
+});
+
+test("rotate policy never evicts running agents or settled children of active parents", async () => {
+  const { manager, drivers } = fixture({ maxThreads: 2, threadLimitPolicy: "rotate" });
+  await manager.spawn("/root", { path: "parent", type: "worker", task: "parent", wait: false });
+  await tick();
+  await manager.spawn("/root/parent", {
+    path: "child",
+    type: "worker",
+    task: "child",
+    wait: false,
+  });
+  await tick();
+  drivers.get("/root/parent/child")!.finish();
+  await manager.wait("/root", "/root/parent/child");
+  await assert.rejects(spawnNew(manager), /Total thread limit reached/);
+  assert.deepEqual(paths(manager), ["/root/parent", "/root/parent/child"]);
+  assert.equal(manager.get("/root/parent").state, "running");
+  assert.equal(drivers.get("/root/parent/child")!.disposed, false);
+  await manager.shutdown();
+});
+
+test("thread limit eviction waits until the spawn passes its other checks", async () => {
+  const { manager } = fixture({ maxThreads: 2, maxConcurrent: 1, threadLimitPolicy: "rotate" });
+  manager.restore([saved("/root/done", { state: "completed" })]);
+  await spawnNew(manager, "busy");
+  await assert.rejects(spawnNew(manager), /concurren/i);
+  assert.deepEqual(paths(manager), ["/root/done", "/root/busy"]);
+  await manager.shutdown();
+});
+
+test("thread limit policies report evicted paths once per spawn", async () => {
+  for (const [policy, restored, evicted] of [
+    [
+      "reap",
+      [
+        saved("/root/a", { state: "completed", createdAt: 1 }),
+        saved("/root/b", { state: "completed", createdAt: 2 }),
+        saved("/root/c", { state: "completed", createdAt: 3 }),
+      ],
+      ["/root/a", "/root/b"],
+    ],
+    ["rotate", [saved("/root/a", { state: "paused" })], ["/root/a"]],
+  ] as const) {
+    const evictions: ThreadEviction[] = [];
+    const maxThreads = restored.length === 1 ? 1 : 2;
+    const { manager } = fixture({
+      maxThreads,
+      threadLimitPolicy: policy,
+      onThreadsEvicted: (eviction) => evictions.push(eviction),
+    });
+    manager.restore([...restored]);
+    await spawnNew(manager);
+    assert.deepEqual(evictions, [
+      { policy, retained: restored.length, maxThreads, paths: [...evicted] },
+    ]);
+    await manager.shutdown();
+  }
+});
+
+test("no eviction report for the error policy or when a slot is free", async () => {
+  for (const extra of [
+    { maxThreads: 1 },
+    { maxThreads: 1, threadLimitPolicy: "error" as const },
+    { maxThreads: 2, threadLimitPolicy: "rotate" as const },
+  ]) {
+    const evictions: ThreadEviction[] = [];
+    const { manager } = fixture({ ...extra, onThreadsEvicted: (e) => evictions.push(e) });
+    manager.restore([saved("/root/done", { state: "completed" })]);
+    await spawnNew(manager).catch(() => {});
+    assert.deepEqual(evictions, []);
+    await manager.shutdown();
+  }
+  const evictions: ThreadEviction[] = [];
+  const { manager } = fixture({
+    maxThreads: 1,
+    threadLimitPolicy: "rotate",
+    onThreadsEvicted: (e) => evictions.push(e),
+  });
+  manager.restore([saved("/root/tree", { state: "paused" })]);
+  await assert.rejects(
+    manager.spawn("/root", { path: "/root/tree/next", type: "worker", task: "next" }),
+    /Total thread limit reached/,
+  );
+  assert.deepEqual(evictions, [], "nothing evictable, nothing reported");
+  await manager.shutdown();
+});
+
+test("a throwing eviction notifier does not break the spawn", async () => {
+  const { manager } = fixture({
+    maxThreads: 1,
+    threadLimitPolicy: "reap",
+    onThreadsEvicted: () => {
+      throw new Error("notifier failed");
+    },
+  });
+  manager.restore([saved("/root/done", { state: "completed" })]);
+  assert.equal((await spawnNew(manager)).path, "/root/new");
+  assert.deepEqual(paths(manager), ["/root/new"]);
   await manager.shutdown();
 });
 

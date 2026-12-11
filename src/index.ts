@@ -19,6 +19,7 @@ import { HISTORY_ENTRY, readHistory } from "./orch/history.ts";
 import { loadManagerSettings } from "./prefs/settings.ts";
 import { configureAgents } from "./ui/settings-ui.ts";
 import { AgentNavigationController } from "./ui/status-ui.ts";
+import { threadEvictionNotice } from "./ui/eviction-notice.ts";
 import { AgentNavigationEditor } from "./ui/agent-navigation-editor.ts";
 import { createDriverFactory, toolArgumentSnippet } from "./orch/runtime.ts";
 import {
@@ -756,6 +757,9 @@ export default function piSubagent(pi: ExtensionAPI): void {
       },
       onActivity: (activity) => {
         if (token === generation) housekeeping.notify(activity);
+      },
+      onThreadsEvicted: (eviction) => {
+        if (token === generation) context?.ui.notify(threadEvictionNotice(eviction), "info");
       },
       onEvent: (event) => {
         if (token !== generation) return;

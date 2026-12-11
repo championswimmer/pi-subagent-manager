@@ -43,8 +43,12 @@ async function isManagerExtension(file: string, packageRoot?: string): Promise<b
 
 function relativeWithin(base: string, file: string): string | undefined {
   const relative = path.relative(base, file);
-  return relative && !path.isAbsolute(relative) && relative !== ".." &&
-    !relative.startsWith(`..${path.sep}`) ? relative : undefined;
+  return relative &&
+    !path.isAbsolute(relative) &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`)
+    ? relative
+    : undefined;
 }
 
 interface DiscoveredSubagentExtension {
@@ -81,15 +85,17 @@ export async function discoverSubagentExtensions(options: {
     const resolved = await canonical(resource.path);
     if (seen.has(resolved)) continue;
     seen.add(resolved);
-    const projectFile = resource.metadata.scope === "project"
-      ? relativeWithin(options.cwd, resource.path)
-      : undefined;
-    const agentFile = resource.metadata.scope === "user"
-      ? relativeWithin(options.agentDir, resource.path)
-      : undefined;
+    const projectFile =
+      resource.metadata.scope === "project"
+        ? relativeWithin(options.cwd, resource.path)
+        : undefined;
+    const agentFile =
+      resource.metadata.scope === "user"
+        ? relativeWithin(options.agentDir, resource.path)
+        : undefined;
     const id = agentFile
       ? AGENT_DIR_EXTENSION_PREFIX + agentFile.split(path.sep).join("/")
-      : projectFile ?? resolved;
+      : (projectFile ?? resolved);
     extensions.push({ id, path: resolved });
   }
   return extensions;

@@ -62,7 +62,7 @@ Child progress and completion notifications are retained in the main agent's con
 
 Both `fork:` and `fresh:` autocomplete available agent types and start detached agents: you can keep working in the main conversation while they run.
 
-`reap` shows how many agents are eligible before asking you to confirm. It frees retained-thread slots but preserves active parents and ancestors of retained threads. Reaped agents cannot be resumed; their session files are not deleted.
+`reap` shows how many agents are eligible before asking you to confirm. It frees retained-thread slots but preserves active parents and ancestors of retained threads. Reaped agents cannot be resumed; their session files are not deleted. To reap automatically when the limit is reached, set [Thread limit policy](settings.md#thread-limit-policy-threadlimitpolicy).
 
 ### `/agents tree` keys
 
