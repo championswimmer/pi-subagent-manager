@@ -20,7 +20,7 @@ export type SubagentMode = (typeof SUBAGENT_MODES)[number];
 export const WIDGET_MODES = ["full", "minimal"] as const;
 export type WidgetMode = (typeof WIDGET_MODES)[number];
 
-export const THREAD_LIMIT_POLICIES = ["error", "reap", "rotate"] as const;
+export const THREAD_LIMIT_POLICIES = ["reap", "rotate"] as const;
 export type ThreadLimitPolicy = (typeof THREAD_LIMIT_POLICIES)[number];
 
 const COST_DISPLAY_MODES = ["pi-footer-event", "pi-footer-status", "pi-status"] as const;
@@ -89,7 +89,7 @@ export const DEFAULT_MANAGER_SETTINGS: ManagerSettings = {
   maxLevels: 3,
   maxConcurrent: 16,
   maxThreads: 64,
-  threadLimitPolicy: "error",
+  threadLimitPolicy: "reap",
   modelSelection: "pick-first-scoped",
   subagentMode: "opportunistic",
   toolFiltering: "all-except-blocked",
@@ -195,7 +195,7 @@ function requirement(key: (typeof KEYS)[number]): string {
   if (key === "housekeepingModel") return "housekeepingModel must be empty or provider/model-id";
   if (key === "subagentMode") return "subagentMode must be off, opportunistic or orchestration";
   if (key === "widgetMode") return "widgetMode must be full or minimal";
-  if (key === "threadLimitPolicy") return "threadLimitPolicy must be error, reap or rotate";
+  if (key === "threadLimitPolicy") return "threadLimitPolicy must be reap or rotate";
   if (key === "costDisplay")
     return "costDisplay must be pi-footer-event, pi-footer-status or pi-status";
   if (key === "costValue") return "costValue must be subagents or total";

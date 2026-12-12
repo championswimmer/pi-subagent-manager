@@ -1031,7 +1031,6 @@ test("Tool Filtering saves every mode", async (t) => {
 
 test("Thread limit policy sits after Retained threads and saves every policy", async (t) => {
   for (const [policy, label] of [
-    ["error", "Error"],
     ["reap", "Reap"],
     ["rotate", "Rotate"],
   ]) {
@@ -1040,13 +1039,13 @@ test("Thread limit policy sits after Retained threads and saves every policy", a
     const index = rows.findIndex((row) => row.id === "threadLimitPolicy");
     assert.equal(rows[index - 1]!.id, "maxThreads");
     assert.equal(rows[index]!.label, "Thread limit policy");
-    assert.equal(rows[index]!.value, "Error");
+    assert.equal(rows[index]!.value, "Reap");
     assert.match(rows[index]!.help!, /cannot be resumed/);
     const chooser = result.menus[1]!;
     assert.equal(chooser.title, "Thread limit policy");
     assert.deepEqual(
       chooser.rows.map((row) => row.id),
-      ["error", "reap", "rotate"],
+      ["reap", "rotate"],
     );
     assert.ok(chooser.rows.every((row) => row.value && row.help));
     assert.equal(result.value(2, "threadLimitPolicy"), label);

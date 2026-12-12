@@ -60,22 +60,16 @@ const FIELDS = [
   {
     id: "maxThreads",
     label: "Retained threads",
-    help: "How many agent sessions can be kept for follow-up work, including completed and paused agents.\nAt the limit, new agents cannot start.\nPositive safe integer.",
+    help: "How many agent sessions can be kept for follow-up work, including completed and paused agents.\nAt the limit, Thread limit policy frees a slot; if nothing can be freed, new agents cannot start.\nPositive safe integer.",
   },
 ] as const;
 
 const THREAD_LIMIT_POLICY_OPTIONS = [
   {
-    id: "error",
-    label: "Error",
-    value: "New agents fail at the limit",
-    help: "Error: at the Retained threads limit, new agents fail to start.\nRun /agents reap to free slots.",
-  },
-  {
     id: "reap",
     label: "Reap",
     value: "Reap oldest completed agents",
-    help: "Reap: at the limit, forget the oldest completed agents, only as many as needed for the new agent.\nRunning agents, their children and ancestors of retained agents are kept.\nReaped agents cannot be resumed.",
+    help: "Reap (default): at the limit, forget the oldest completed agents, only as many as needed for the new agent.\nRunning agents, their children and ancestors of retained agents are kept.\nReaped agents cannot be resumed.",
   },
   {
     id: "rotate",
@@ -86,7 +80,7 @@ const THREAD_LIMIT_POLICY_OPTIONS = [
 ] as const;
 
 const THREAD_LIMIT_POLICY_HELP =
-  "What happens when a new agent would exceed Retained threads.\nError: the new agent fails (default).\nReap: forget the oldest completed agents first.\nRotate: like Reap, then the oldest paused or stopped agent.\nRunning agents are never evicted. Evicted agents cannot be resumed with agent_steer.";
+  "What happens when a new agent would exceed Retained threads.\nReap (default): forget the oldest completed agents.\nRotate: like Reap, then the oldest paused or stopped agent.\nIf nothing can be evicted, the new agent fails.\nRunning agents are never evicted. Evicted agents cannot be resumed with agent_steer.";
 
 const MODE_OPTIONS = [
   {

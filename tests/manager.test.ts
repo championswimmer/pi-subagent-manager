@@ -943,10 +943,6 @@ test("reap frees retained slots, disposes drivers, and removes durable records",
   await tick();
   drivers.get("/root/old")!.finish();
   await manager.wait("/root", "old");
-  await assert.rejects(
-    manager.spawn("/root", { path: "new", type: "worker", task: "new", wait: false }),
-    /Total thread limit/,
-  );
   assert.deepEqual(manager.reap(), ["/root/old"]);
   assert.equal(drivers.get("/root/old")!.disposed, true);
   assert.deepEqual(manager.saved(), []);
@@ -1049,12 +1045,24 @@ const paths = (manager: ThreadManager) => manager.list().map((thread) => thread.
 const spawnNew = (manager: ThreadManager, path = "new") =>
   manager.spawn("/root", { path, type: "worker", task: path, wait: false });
 
-test("thread limit policy defaults to error and keeps every retained thread", async () => {
-  for (const extra of [{}, { threadLimitPolicy: "error" as const }]) {
+test("thread limit policy defaults to reaping the oldest completed agent", async () => {
+  const evictions: ThreadEviction[] = [];
+  const { manager } = fixture({ maxThreads: 1, onThreadsEvicted: (e) => evictions.push(e) });
+  manager.restore([saved("/root/done", { state: "completed" })]);
+  await spawnNew(manager);
+  assert.deepEqual(paths(manager), ["/root/new"]);
+  assert.deepEqual(evictions, [
+    { policy: "reap", retained: 1, maxThreads: 1, paths: ["/root/done"] },
+  ]);
+  await manager.shutdown();
+});
+
+test("reap policy without completed agents still fails at the limit", async () => {
+  for (const extra of [{}, { threadLimitPolicy: "reap" as const }]) {
     const { manager } = fixture({ maxThreads: 1, ...extra });
-    manager.restore([saved("/root/done", { state: "completed" })]);
+    manager.restore([saved("/root/paused", { state: "paused" })]);
     await assert.rejects(spawnNew(manager), /^Error: Total thread limit reached$/);
-    assert.deepEqual(paths(manager), ["/root/done"]);
+    assert.deepEqual(paths(manager), ["/root/paused"]);
     await manager.shutdown();
   }
 });
@@ -1188,10 +1196,9 @@ test("thread limit policies report evicted paths once per spawn", async () => {
   }
 });
 
-test("no eviction report for the error policy or when a slot is free", async () => {
+test("no eviction report when a slot is free or nothing is evictable", async () => {
   for (const extra of [
-    { maxThreads: 1 },
-    { maxThreads: 1, threadLimitPolicy: "error" as const },
+    { maxThreads: 2 },
     { maxThreads: 2, threadLimitPolicy: "rotate" as const },
   ]) {
     const evictions: ThreadEviction[] = [];

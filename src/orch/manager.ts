@@ -174,7 +174,7 @@ export class ThreadManager {
     for (const path of paths) this.forget(path);
     try {
       this.options.onThreadsEvicted?.({
-        policy: this.options.threadLimitPolicy === "rotate" ? "rotate" : "reap",
+        policy: this.options.threadLimitPolicy ?? DEFAULT_MANAGER_SETTINGS.threadLimitPolicy,
         retained,
         maxThreads,
         paths,
@@ -187,7 +187,6 @@ export class ThreadManager {
   /** Oldest settled leaves outside the new thread's ancestry; completed before paused/stopped. */
   private threadsToEvict(spawnPath: string, count: number): string[] {
     const policy = this.options.threadLimitPolicy ?? DEFAULT_MANAGER_SETTINGS.threadLimitPolicy;
-    if (policy === "error") return [];
     const paths = [...this.records.keys()];
     const evictable = (path: string) =>
       !isDescendant(spawnPath, path) && !paths.some((other) => isDescendant(other, path));

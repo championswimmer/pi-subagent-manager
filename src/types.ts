@@ -4,7 +4,7 @@ import type { HistoryCapsule, HistoryObservation } from "./orch/history.ts";
 import type { ThreadLimitPolicy } from "./prefs/settings.ts";
 
 export interface ThreadEviction {
-  policy: Exclude<ThreadLimitPolicy, "error">;
+  policy: ThreadLimitPolicy;
   retained: number;
   maxThreads: number;
   paths: string[];
