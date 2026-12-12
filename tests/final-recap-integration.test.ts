@@ -919,7 +919,9 @@ test(
         const session = await open(SessionManager.create(cwd));
         try {
           await session.prompt("Delegate");
-          paused.resolve(toolUse("pause", "agent_pause", { reason: "Need input", wakeParent: true }));
+          paused.resolve(
+            toolUse("pause", "agent_pause", { reason: "Need input", wakeParent: true }),
+          );
           await waitFor(
             () => messages(session.sessionManager, WAKE).length === 1 && session.isIdle,
             "pause wake",
@@ -945,80 +947,88 @@ test(
 );
 
 for (const action of ["pause", "stop"] as const) {
-  test(`nested ${action} wakeParent follows a busy parent without waking root`, { timeout: 15000 }, async () => {
-    const parentBusy = deferred<AssistantMessage>();
-    const child = deferred<AssistantMessage>();
-    let rootCalls = 0;
-    await withOfflineHarness(
-      {
-        agentFiles: {
-          worker: worker.replace("[agent_update]", "[agent_spawn, agent_pause]"),
+  test(
+    `nested ${action} wakeParent follows a busy parent without waking root`,
+    { timeout: 15000 },
+    async () => {
+      const parentBusy = deferred<AssistantMessage>();
+      const child = deferred<AssistantMessage>();
+      let rootCalls = 0;
+      await withOfflineHarness(
+        {
+          agentFiles: {
+            worker: worker.replace("[agent_update]", "[agent_spawn, agent_pause]"),
+          },
+          onRequest(request) {
+            if (!request.path) {
+              rootCalls++;
+              return rootCalls === 1 ? spawn() : answer(`Root turn ${rootCalls}`);
+            }
+            if (request.path === "/root/worker-0") {
+              if (request.pathCall === 1) return spawn();
+              if (request.pathCall === 2) return parentBusy.promise;
+              return answer("Parent followed up safely");
+            }
+            return child.promise;
+          },
         },
-        onRequest(request) {
-          if (!request.path) {
-            rootCalls++;
-            return rootCalls === 1 ? spawn() : answer(`Root turn ${rootCalls}`);
-          }
-          if (request.path === "/root/worker-0") {
-            if (request.pathCall === 1) return spawn();
-            if (request.pathCall === 2) return parentBusy.promise;
-            return answer("Parent followed up safely");
-          }
-          return child.promise;
-        },
-      },
-      async ({ cwd, open, close, tool, requests, errors }) => {
-        const session = await open(SessionManager.create(cwd));
-        try {
-          await session.prompt("Delegate");
-          await waitFor(
-            () => requests.some((request) => request.path === "/root/worker-0/worker-0"),
-            "nested child started",
-          );
-          if (action === "pause") {
-            child.resolve(
-              toolUse("pause", "agent_pause", { reason: "Need parent", wakeParent: true }),
+        async ({ cwd, open, close, tool, requests, errors }) => {
+          const session = await open(SessionManager.create(cwd));
+          try {
+            await session.prompt("Delegate");
+            await waitFor(
+              () => requests.some((request) => request.path === "/root/worker-0/worker-0"),
+              "nested child started",
+            );
+            if (action === "pause") {
+              child.resolve(
+                toolUse("pause", "agent_pause", { reason: "Need parent", wakeParent: true }),
+              );
+              await waitFor(
+                () =>
+                  messages(session.sessionManager, UPDATE).length === 0 &&
+                  requests.filter((request) => request.path === "/root/worker-0").length === 2,
+                "busy parent still owns the turn",
+              );
+            } else {
+              const stopping = tool(session, "agent_stop", {
+                path: "worker-0/worker-0",
+                wakeParent: true,
+              });
+              child.resolve(answer("Stopped child"));
+              await stopping;
+            }
+            await flushTimers();
+            assert.equal(
+              requests.filter((request) => request.path === "/root/worker-0").length,
+              2,
+              "the parent is not interrupted by a new/steered provider request",
+            );
+            assert.equal(
+              messages(session.sessionManager, WAKE).length,
+              0,
+              "nested wake is not mirrored to root",
+            );
+            parentBusy.resolve(answer("Parent's original turn finished"));
+            await waitFor(
+              () => requests.filter((request) => request.path === "/root/worker-0").length >= 3,
+              "follow-up runs after the busy parent settles",
             );
             await waitFor(
-              () =>
-                messages(session.sessionManager, UPDATE).length === 0 &&
-                requests.filter((request) => request.path === "/root/worker-0").length === 2,
-              "busy parent still owns the turn",
+              () => messages(session.sessionManager, SUMMARY).length === 1 && session.isIdle,
+              "ordinary root recap remains intact",
             );
-          } else {
-            const stopping = tool(session, "agent_stop", {
-              path: "worker-0/worker-0",
-              wakeParent: true,
-            });
-            child.resolve(answer("Stopped child"));
-            await stopping;
+            assert.equal(messages(session.sessionManager, WAKE).length, 0);
+            assert.deepEqual(errors, []);
+          } finally {
+            child.resolve(answer("cleanup child"));
+            parentBusy.resolve(answer("cleanup parent"));
+            await close(session);
           }
-          await flushTimers();
-          assert.equal(
-            requests.filter((request) => request.path === "/root/worker-0").length,
-            2,
-            "the parent is not interrupted by a new/steered provider request",
-          );
-          assert.equal(messages(session.sessionManager, WAKE).length, 0, "nested wake is not mirrored to root");
-          parentBusy.resolve(answer("Parent's original turn finished"));
-          await waitFor(
-            () => requests.filter((request) => request.path === "/root/worker-0").length >= 3,
-            "follow-up runs after the busy parent settles",
-          );
-          await waitFor(
-            () => messages(session.sessionManager, SUMMARY).length === 1 && session.isIdle,
-            "ordinary root recap remains intact",
-          );
-          assert.equal(messages(session.sessionManager, WAKE).length, 0);
-          assert.deepEqual(errors, []);
-        } finally {
-          child.resolve(answer("cleanup child"));
-          parentBusy.resolve(answer("cleanup parent"));
-          await close(session);
-        }
-      },
-    );
-  });
+        },
+      );
+    },
+  );
 }
 
 test("explicit stop wake coalesces with an already ready recap", { timeout: 15000 }, async () => {

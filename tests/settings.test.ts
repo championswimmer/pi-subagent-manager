@@ -23,6 +23,7 @@ import {
   saveManagerSettings,
   SUBAGENT_MODES,
   MODEL_SELECTION_MODES,
+  THREAD_LIMIT_POLICIES,
   TOOL_FILTERING_MODES,
   WIDGET_MODES,
   type ModelSelectionMode,
@@ -88,6 +89,7 @@ const settings = (
   housekeepingEnabled: false,
   forkHistorySummaries: false,
   housekeepingModel: "",
+  threadLimitPolicy: "reap",
 });
 
 const escape = (path: string) => new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -113,6 +115,7 @@ test("missing files return a fresh copy of defaults without diagnostics", (t) =>
       maxLevels: 3,
       maxConcurrent: 16,
       maxThreads: 64,
+      threadLimitPolicy: "reap",
       modelSelection: "pick-first-scoped",
       subagentMode: "opportunistic",
       toolFiltering: "all-except-blocked",
@@ -195,6 +198,12 @@ test("invalid layer content is rejected with a diagnostic naming the file", (t) 
       JSON.stringify({ widgetMode }),
       /widgetMode must be full or minimal/,
     ]),
+    ...["error", "evict", "Reap", true, null, 1, [], {}].map(
+      (threadLimitPolicy): [string, RegExp] => [
+        JSON.stringify({ threadLimitPolicy }),
+        /threadLimitPolicy must be reap or rotate/,
+      ],
+    ),
     ['{"maxLevels":2,"extra":1}', /Unknown settings key: extra/],
   ];
   for (const [content, pattern] of cases) {
@@ -386,6 +395,7 @@ test("save writes canonical 0600 files, creates owned directories, and reloads w
     toolFiltering: DEFAULTS.toolFiltering,
     modelSelection: "pick-first-scoped",
     maxThreads: 9,
+    threadLimitPolicy: "reap",
     maxLevels: 3,
     maxConcurrent: 11,
   };
@@ -456,6 +466,16 @@ test("invalid save input never creates or mutates files", (t) => {
       /widgetMode must be full or minimal/,
     ]),
     [{ ...settings(1, 1, 1), widgetMode: undefined }, /widgetMode must be full or minimal/],
+    ...["error", "evict", "Rotate", false, null, 1, [], {}].map(
+      (threadLimitPolicy): [unknown, RegExp] => [
+        { ...settings(1, 1, 1), threadLimitPolicy },
+        /threadLimitPolicy must be reap or rotate/,
+      ],
+    ),
+    [
+      { ...settings(1, 1, 1), threadLimitPolicy: undefined },
+      /threadLimitPolicy must be reap or rotate/,
+    ],
     [{ ...settings(1, 1, 1), extra: 1 }, /Unknown settings key: extra/],
     [null, /must be a JSON object/],
     [[], /must be a JSON object/],
@@ -600,6 +620,30 @@ test("legacy settings without widgetMode keep full mode; invalid mode ignores it
   assert.equal(result.diagnostics.length, 1);
   assert.match(result.diagnostics[0], escape(f.projectFile));
   assert.match(result.diagnostics[0], /widgetMode must be full or minimal/);
+});
+
+test("thread limit policies default to reap and save and load with project precedence", (t) => {
+  const f = fixture(t);
+  assert.deepEqual(THREAD_LIMIT_POLICIES, ["reap", "rotate"]);
+  assert.equal(DEFAULTS.threadLimitPolicy, "reap");
+  writeJson(f.globalFile, { maxThreads: 5 });
+  assert.equal(load(f).settings.threadLimitPolicy, "reap");
+  for (const policy of THREAD_LIMIT_POLICIES) {
+    const user = { ...DEFAULTS, threadLimitPolicy: policy };
+    save(f, "user", user);
+    assert.deepEqual(load(f, false), { settings: user, diagnostics: [] });
+    assert.equal(JSON.parse(readFileSync(f.globalFile, "utf8")).threadLimitPolicy, policy);
+    const project = { ...user, threadLimitPolicy: policy === "rotate" ? "reap" : "rotate" };
+    save(f, "project", project);
+    assert.deepEqual(load(f), { settings: project, diagnostics: [] });
+    assert.equal(load(f, false).settings.threadLimitPolicy, policy);
+  }
+  writeJson(f.globalFile, { threadLimitPolicy: "rotate", maxThreads: 5 });
+  writeJson(f.projectFile, { threadLimitPolicy: "error", maxThreads: 2 });
+  const result = load(f);
+  assert.deepEqual(result.settings, { ...DEFAULTS, threadLimitPolicy: "rotate", maxThreads: 5 });
+  assert.equal(result.diagnostics.length, 1);
+  assert.match(result.diagnostics[0], /threadLimitPolicy must be reap or rotate/);
 });
 
 test("legacy finalRecap settings are ignored without invalidating other settings", (t) => {
@@ -1227,9 +1271,15 @@ test("extension selections round-trip, override layers and compare structurally"
   });
   assert.deepEqual(load(f).settings.subagentExtensions, []);
   for (const invalid of [
-    ["../outside.ts"], ["dir/../file.ts"], ["."],
-    ["$PI_CODING_AGENT_DIR"], ["$PI_CODING_AGENT_DIR/"], ["$PI_CODING_AGENT_DIR/../outside.ts"],
-    [1], [null], {},
+    ["../outside.ts"],
+    ["dir/../file.ts"],
+    ["."],
+    ["$PI_CODING_AGENT_DIR"],
+    ["$PI_CODING_AGENT_DIR/"],
+    ["$PI_CODING_AGENT_DIR/../outside.ts"],
+    [1],
+    [null],
+    {},
   ]) {
     rejects(
       () => save(f, "user", { ...DEFAULTS, subagentExtensions: invalid }),

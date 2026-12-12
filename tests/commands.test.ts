@@ -320,6 +320,32 @@ test("subcommand completions are fuzzy and unknown subcommands report usage", as
   });
 });
 
+test("thread limit eviction shows one info notice in the UI", async () => {
+  await withCommands(async ({ command, ctx, hooks, cwd, notifications }) => {
+    writeFileSync(
+      join(cwd, "subagent-manager", "settings.json"),
+      JSON.stringify({ maxThreads: 1, threadLimitPolicy: "reap" }),
+    );
+    seedThreads(ctx, ["/root/done"]);
+    await hooks.get("session_tree")!({}, ctx);
+    const levels: string[] = [];
+    const notify = ctx.ui.notify;
+    ctx.ui.notify = (text, level) => {
+      levels.push(level ?? "info");
+      notify(text, level);
+    };
+    const before = notifications.length;
+    await command.handler("fork:coder do it", ctx);
+    assert.equal(
+      notifications[before],
+      "Thread limit reached (1/1): reaping oldest completed agent /root/done",
+    );
+    assert.equal(levels[0], "info");
+    assert.match(notifications[before + 1]!, /Started coder/);
+    assert.equal(notifications.filter((text) => text.startsWith("Thread limit reached")).length, 1);
+  });
+});
+
 test("fork:/fresh: complete every agent type", async () => {
   await withCommands(async ({ command }) => {
     const values = (prefix: string) =>

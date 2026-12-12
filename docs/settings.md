@@ -28,7 +28,8 @@ All keys are optional. Defaults:
   "toolFiltering": "all-except-blocked",
   "maxLevels": 3,
   "maxConcurrent": 16,
-  "maxThreads": 64
+  "maxThreads": 64,
+  "threadLimitPolicy": "reap"
 }
 ```
 
@@ -243,7 +244,22 @@ Lower it for rate limits or cost. Raise it for wide fan-out. When full, spawns *
 
 Total retained threads (any state) per main session. Default `64`.
 
-Lower it to keep the tree tidy. Raise it for long sessions with many agents. When full, spawns fail.
+Lower it to keep the tree tidy. Raise it for long sessions with many agents. When full, [Thread limit policy](#thread-limit-policy-threadlimitpolicy) frees a slot; spawns fail only when nothing can be evicted.
+
+## Thread Limit Policy (`threadLimitPolicy`)
+
+What happens when a new agent would exceed [Max Threads](#max-threads-maxthreads). Shown as **Thread limit policy** next to **Retained threads** in `/agents`.
+
+| Option           | What it does                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| `reap` (default) | Reaps the oldest completed agents, only as many as needed for the new agent, then spawns.                   |
+| `rotate`         | Like `reap`; when no completed agent can be reaped, evicts the oldest paused or stopped agent, then spawns. |
+
+- Running (starting or running) agents are never evicted.
+- Eviction follows `/agents reap` protection: settled children of active parents, ancestors of retained agents and ancestors of the new agent are kept.
+- Each eviction shows one info notice naming the evicted agents, e.g. `Thread limit reached (8/8): rotating out oldest agent /root/worker-3`. No notice appears when no slot had to be freed.
+- When nothing can be evicted (for `reap`: no completed agent can be reaped), the spawn fails with `Total thread limit reached`.
+- Evicted agents are forgotten like reaped ones: they cannot be resumed with `agent_steer`. Their session files are not deleted.
 
 ## Scope
 

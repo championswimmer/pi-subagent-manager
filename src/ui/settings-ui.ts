@@ -25,6 +25,7 @@ import {
   type ManagerSettings,
   type ModelSelectionMode,
   type SubagentMode,
+  type ThreadLimitPolicy,
   type ToolFilteringMode,
   type WidgetMode,
 } from "../prefs/settings.ts";
@@ -59,9 +60,27 @@ const FIELDS = [
   {
     id: "maxThreads",
     label: "Retained threads",
-    help: "How many agent sessions can be kept for follow-up work, including completed and paused agents.\nAt the limit, new agents cannot start.\nPositive safe integer.",
+    help: "How many agent sessions can be kept for follow-up work, including completed and paused agents.\nAt the limit, Thread limit policy frees a slot; if nothing can be freed, new agents cannot start.\nPositive safe integer.",
   },
 ] as const;
+
+const THREAD_LIMIT_POLICY_OPTIONS = [
+  {
+    id: "reap",
+    label: "Reap",
+    value: "Reap oldest completed agents",
+    help: "Reap (default): at the limit, forget the oldest completed agents, only as many as needed for the new agent.\nRunning agents, their children and ancestors of retained agents are kept.\nReaped agents cannot be resumed.",
+  },
+  {
+    id: "rotate",
+    label: "Rotate",
+    value: "Reap, then evict oldest paused/stopped",
+    help: "Rotate: like Reap; when no completed agent can be reaped, forget the oldest paused or stopped agent.\nRunning agents are never evicted. Evicted agents cannot be resumed.",
+  },
+] as const;
+
+const THREAD_LIMIT_POLICY_HELP =
+  "What happens when a new agent would exceed Retained threads.\nReap (default): forget the oldest completed agents.\nRotate: like Reap, then the oldest paused or stopped agent.\nIf nothing can be evicted, the new agent fails.\nRunning agents are never evicted. Evicted agents cannot be resumed with agent_steer.";
 
 const MODE_OPTIONS = [
   {
@@ -528,6 +547,14 @@ async function configureAgentsDialog(
             value: String(draft[field.id]),
           })),
           {
+            id: "threadLimitPolicy",
+            label: "Thread limit policy",
+            value: THREAD_LIMIT_POLICY_OPTIONS.find(
+              (policy) => policy.id === draft.threadLimitPolicy,
+            )!.label,
+            help: THREAD_LIMIT_POLICY_HELP,
+          },
+          {
             id: "modelSelection",
             label: "Model Picking",
             value: MODEL_SELECTION_OPTIONS.find((mode) => mode.id === draft.modelSelection)!.label,
@@ -655,6 +682,15 @@ async function configureAgentsDialog(
         });
         if (MODE_OPTIONS.some((option) => option.id === mode))
           draft.subagentMode = mode as SubagentMode;
+      } else if (action === "threadLimitPolicy") {
+        const policy = await dialogMenu(
+          ctx,
+          "Thread limit policy",
+          [...THREAD_LIMIT_POLICY_OPTIONS],
+          { selectedId: draft.threadLimitPolicy },
+        );
+        if (THREAD_LIMIT_POLICY_OPTIONS.some((option) => option.id === policy))
+          draft.threadLimitPolicy = policy as ThreadLimitPolicy;
       } else if (action === "toolFiltering") {
         const mode = await dialogMenu(ctx, "Tool Filtering", [...TOOL_FILTERING_OPTIONS], {
           selectedId: draft.toolFiltering,

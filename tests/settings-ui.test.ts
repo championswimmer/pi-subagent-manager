@@ -1029,6 +1029,35 @@ test("Tool Filtering saves every mode", async (t) => {
   }
 });
 
+test("Thread limit policy sits after Retained threads and saves every policy", async (t) => {
+  for (const [policy, label] of [
+    ["reap", "Reap"],
+    ["rotate", "Rotate"],
+  ]) {
+    const result = await run(t, ["threadLimitPolicy", policy, "save"]);
+    const rows = result.menus[0]!.rows;
+    const index = rows.findIndex((row) => row.id === "threadLimitPolicy");
+    assert.equal(rows[index - 1]!.id, "maxThreads");
+    assert.equal(rows[index]!.label, "Thread limit policy");
+    assert.equal(rows[index]!.value, "Reap");
+    assert.match(rows[index]!.help!, /cannot be resumed/);
+    const chooser = result.menus[1]!;
+    assert.equal(chooser.title, "Thread limit policy");
+    assert.deepEqual(
+      chooser.rows.map((row) => row.id),
+      ["reap", "rotate"],
+    );
+    assert.ok(chooser.rows.every((row) => row.value && row.help));
+    assert.equal(result.value(2, "threadLimitPolicy"), label);
+    assert.equal(result.applied, 1);
+    assert.equal(result.loaded.settings.threadLimitPolicy, policy);
+    assert.equal(
+      JSON.parse(readFileSync(result.userFile, "utf8")).threadLimitPolicy,
+      policy === DEFAULT_MANAGER_SETTINGS.threadLimitPolicy ? undefined : policy,
+    );
+  }
+});
+
 test("Tool Filtering selection and chooser cancellation remain draft-only", async (t) => {
   const canceled = await run(t, ["toolFiltering", "all", "cancel"]);
   assert.equal(canceled.value(2, "toolFiltering"), "All");
@@ -1389,11 +1418,12 @@ test("extension chooser lists auto-discovered files from custom agentDir and onl
   for (const file of [...userIds, ...projectIds]) {
     const row = trusted.menus[1]!.rows.find((row) => row.id === file)!;
     const selected = file === userFile;
-    const name = file.includes("nested/index.") || file.includes(join("nested", "index."))
-      ? "nested"
-      : file.endsWith(".js")
-        ? "standalone.js"
-        : "standalone.ts";
+    const name =
+      file.includes("nested/index.") || file.includes(join("nested", "index."))
+        ? "nested"
+        : file.endsWith(".js")
+          ? "standalone.js"
+          : "standalone.ts";
     assert.equal(row.label, `${selected ? "[x]" : "[ ]"} ${name}`);
     assert.equal(row.help!.split("\n")[0], file);
   }
