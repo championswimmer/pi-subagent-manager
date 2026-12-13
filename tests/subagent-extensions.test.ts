@@ -5,8 +5,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
+  BUILTIN_EXTENSION_POLICIES,
+  extensionPolicyFor,
+  isDefaultEnabledPackage,
+} from "../src/orch/extension-policy.ts";
+import {
   discoverSubagentExtensions,
   extensionDisplayName,
+  isDefaultEnabledExtension,
+  isExtensionSelected,
   selectSubagentExtensions,
 } from "../src/orch/extensions.ts";
 
@@ -25,6 +32,10 @@ test("extension labels prefer npm package names and retain local filename fallba
   ]) {
     assert.equal(extensionDisplayName(path.normalize(file)), expected);
   }
+  assert.equal(
+    extensionDisplayName("/extensions/custom.ts", "pi-context-prune"),
+    "pi-context-prune",
+  );
 });
 
 test("configured extension discovery respects trust, exclusions, packages and manager identity", async (t) => {
@@ -127,6 +138,129 @@ test("selection intersects trusted discovery and preserves legacy all/none", () 
   assert.deepEqual(selectSubagentExtensions(available, []), []);
   assert.deepEqual(selectSubagentExtensions(available, ["/b.ts", "/missing.ts"]), ["/b.ts"]);
   assert.deepEqual(selectSubagentExtensions(available, [".pi/b.ts", "/b.ts"]), ["/b.ts"]);
+  assert.deepEqual(selectSubagentExtensions(available, "defaults"), []);
+});
+
+test("built-in extension policy allows subagent-friendly packages and soft-blocks parent-only packages", () => {
+  const expectedAllow = [
+    "pi-background-monitor",
+    "pi-context-decisions",
+    "pi-context-prune",
+    "pi-faster",
+    "pi-gauge",
+    "pi-statistics",
+  ];
+  const expectedBlock = ["pi-cache-graph", "pi-context-usage", "pi-gh-footer", "pi-checklist"];
+  assert.deepEqual(
+    Object.keys(BUILTIN_EXTENSION_POLICIES).sort(),
+    [...expectedAllow, ...expectedBlock].sort(),
+  );
+  for (const name of expectedAllow) {
+    assert.equal(extensionPolicyFor(name)?.policy, "allow");
+    assert.equal(isDefaultEnabledPackage(name), true);
+  }
+  for (const name of expectedBlock) {
+    assert.equal(extensionPolicyFor(name)?.policy, "block");
+    assert.equal(isDefaultEnabledPackage(name), false);
+  }
+  assert.equal(extensionPolicyFor("unknown-ext"), undefined);
+  assert.equal(isDefaultEnabledPackage("unknown-ext"), false);
+  assert.equal(isDefaultEnabledPackage(undefined), false);
+  assert.equal(isDefaultEnabledPackage("toString"), false);
+});
+
+test("defaults and { allow, deny } overrides select by package policy and path precedence", () => {
+  const available = [
+    {
+      id: "$PI_CODING_AGENT_DIR/npm/node_modules/pi-context-prune/index.ts",
+      path: "/ext/prune.ts",
+      packageName: "pi-context-prune",
+    },
+    {
+      id: "$PI_CODING_AGENT_DIR/npm/node_modules/pi-cache-graph/index.ts",
+      path: "/ext/cache.ts",
+      packageName: "pi-cache-graph",
+    },
+    {
+      id: "$PI_CODING_AGENT_DIR/npm/node_modules/pi-gauge/index.ts",
+      path: "/ext/gauge.ts",
+      packageName: "pi-gauge",
+    },
+    { id: ".pi/extensions/local.ts", path: "/proj/.pi/extensions/local.ts" },
+  ];
+  // Missing allowlisted packages (e.g. pi-faster not in available) silently do nothing.
+  assert.deepEqual(selectSubagentExtensions(available, "defaults"), [
+    "/ext/prune.ts",
+    "/ext/gauge.ts",
+  ]);
+  // Soft blocklist can be overridden on; allowlisted can be overridden off; local can be allowed.
+  assert.deepEqual(
+    selectSubagentExtensions(available, {
+      allow: ["pi-cache-graph", ".pi/extensions/local.ts"],
+      deny: ["pi-context-prune"],
+    }),
+    ["/ext/cache.ts", "/ext/gauge.ts", "/proj/.pi/extensions/local.ts"],
+  );
+  // Path/id overrides take precedence over packageName overrides.
+  assert.equal(
+    isExtensionSelected(available[0]!, { allow: ["pi-context-prune"], deny: [available[0]!.id] }),
+    false,
+  );
+  assert.equal(
+    isExtensionSelected(available[1]!, { allow: [available[1]!.id], deny: ["pi-cache-graph"] }),
+    true,
+  );
+  // Legacy true still loads all discovered extensions including blocklisted ones.
+  assert.deepEqual(selectSubagentExtensions(available, true), [
+    "/ext/prune.ts",
+    "/ext/cache.ts",
+    "/ext/gauge.ts",
+    "/proj/.pi/extensions/local.ts",
+  ]);
+  assert.equal(isDefaultEnabledExtension(available[0]!), true);
+  assert.equal(isDefaultEnabledExtension(available[1]!), false);
+  assert.equal(isDefaultEnabledExtension(available[3]!), false);
+});
+
+test("discovery resolves packageName from packages and symlinks without inheriting host repo package.json", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "pi-subagent-pkg-names-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const agentDir = path.join(root, "agent");
+  const cwd = path.join(root, "host-repo");
+  await mkdir(path.join(agentDir, "extensions"), { recursive: true });
+  await mkdir(path.join(cwd, ".pi", "extensions", "subpkg"), { recursive: true });
+  // Host repo happens to be named pi-cache-graph; standalone files under .pi/extensions must NOT inherit it.
+  await writeFile(path.join(cwd, "package.json"), JSON.stringify({ name: "pi-cache-graph" }));
+  const standaloneProject = path.join(cwd, ".pi", "extensions", "standalone.ts");
+  await writeFile(standaloneProject, "export default function() {}");
+  const nestedProjectPkg = path.join(cwd, ".pi", "extensions", "subpkg", "index.ts");
+  await writeFile(
+    path.join(cwd, ".pi", "extensions", "subpkg", "package.json"),
+    JSON.stringify({ name: "pi-faster" }),
+  );
+  await writeFile(nestedProjectPkg, "export default function() {}");
+
+  const externalPkg = path.join(root, "external-prune");
+  await mkdir(externalPkg);
+  await writeFile(
+    path.join(externalPkg, "package.json"),
+    JSON.stringify({ name: "pi-context-prune" }),
+  );
+  await writeFile(path.join(externalPkg, "index.ts"), "export default function() {}");
+  await symlink(path.join(externalPkg, "index.ts"), path.join(agentDir, "extensions", "prune.ts"));
+
+  const discovered = await discoverSubagentExtensions({ cwd, agentDir, projectTrusted: true });
+  const byId = new Map(discovered.map((ext) => [ext.id, ext]));
+  assert.equal(byId.get(".pi/extensions/standalone.ts")?.packageName, undefined);
+  assert.equal(byId.get(".pi/extensions/subpkg/index.ts")?.packageName, "pi-faster");
+  assert.equal(
+    byId.get("$PI_CODING_AGENT_DIR/extensions/prune.ts")?.packageName,
+    "pi-context-prune",
+  );
+  assert.deepEqual(
+    selectSubagentExtensions(discovered, "defaults").sort(),
+    [nestedProjectPkg, path.join(externalPkg, "index.ts")].sort(),
+  );
 });
 
 test("a global selection is portable between agent directories", async (t) => {

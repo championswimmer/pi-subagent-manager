@@ -2,13 +2,15 @@ import { realpath, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { AGENT_DIR_EXTENSION_PREFIX } from "../prefs/settings.ts";
+import { AGENT_DIR_EXTENSION_PREFIX, type SubagentExtensionSelection } from "../prefs/settings.ts";
+import { isDefaultEnabledPackage } from "./extension-policy.ts";
 
 const ENTRY_EXT = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
 const MANAGER_ENTRY = fileURLToPath(new URL(`../index${ENTRY_EXT}`, import.meta.url));
 
 /** Installed extensions use their npm package name, not a generic entry-point filename. */
-export function extensionDisplayName(file: string): string {
+export function extensionDisplayName(file: string, packageName?: string): string {
+  if (packageName) return packageName;
   const packagePath = file.split(`${path.sep}node_modules${path.sep}`).slice(1).at(-1);
   if (packagePath) {
     const [name, scopedName] = packagePath.split(path.sep);
@@ -23,22 +25,40 @@ async function canonical(file: string): Promise<string> {
   return realpath(file).catch(() => path.resolve(file));
 }
 
-/** Exclude this manager before executing factories, including installed copies and symlinks. */
-async function isManagerExtension(file: string, packageRoot?: string): Promise<boolean> {
-  const resolved = await canonical(file);
-  if (resolved === (await canonical(MANAGER_ENTRY))) return true;
-  // Explicit paths and auto-discovered symlinks may not have package metadata.
-  let directory = packageRoot ?? path.dirname(resolved);
-  while (true) {
-    try {
-      const manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
-      return manifest.name === "pi-subagent-manager";
-    } catch {
-      const parent = path.dirname(directory);
-      if (parent === directory) return false;
-      directory = parent;
-    }
+async function readManifestName(directory: string): Promise<{ found: boolean; name?: string }> {
+  try {
+    const manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
+    const name = typeof manifest?.name === "string" ? manifest.name.trim() : "";
+    return { found: true, name: name || undefined };
+  } catch {
+    return { found: false };
   }
+}
+
+async function resolvePackageName(
+  resolvedFile: string,
+  options: { packageRoot?: string; stopDirs: readonly string[] },
+): Promise<string | undefined> {
+  if (options.packageRoot) {
+    const { name } = await readManifestName(options.packageRoot);
+    return name;
+  }
+  const stopDir = options.stopDirs.find((dir) => relativeWithin(dir, resolvedFile) !== undefined);
+  let directory = path.dirname(resolvedFile);
+  while (true) {
+    if (stopDir && directory === stopDir) return undefined;
+    const manifest = await readManifestName(directory);
+    if (manifest.found) return manifest.name;
+    const parent = path.dirname(directory);
+    if (parent === directory) return undefined;
+    directory = parent;
+  }
+}
+
+/** Exclude this manager before executing factories, including installed copies and symlinks. */
+async function isManagerExtension(resolvedFile: string, packageName?: string): Promise<boolean> {
+  if (resolvedFile === (await canonical(MANAGER_ENTRY))) return true;
+  return packageName === "pi-subagent-manager";
 }
 
 function relativeWithin(base: string, file: string): string | undefined {
@@ -51,11 +71,13 @@ function relativeWithin(base: string, file: string): string | undefined {
     : undefined;
 }
 
-interface DiscoveredSubagentExtension {
+export interface DiscoveredSubagentExtension {
   /** Saved selection: relative to the project or agent directory when possible. */
   id: string;
   /** Canonical path passed to the resource loader. */
   path: string;
+  /** Owning package.json name, if the extension belongs to a package. */
+  packageName?: string;
 }
 
 /**
@@ -77,13 +99,21 @@ export async function discoverSubagentExtensions(options: {
   // Reuse it so index/manifest precedence, ignore rules and disabled-resource
   // patterns stay identical to Pi instead of bypassing them with a second scan.
   const resources = await packages.resolve(async () => "skip");
+  const stopDirs = [
+    await canonical(path.join(options.agentDir, "extensions")),
+    await canonical(path.join(options.cwd, ".pi", "extensions")),
+  ];
   const extensions: DiscoveredSubagentExtension[] = [];
   const seen = new Set<string>();
   for (const resource of resources.extensions) {
     if (!resource.enabled || resource.path.startsWith("builtin:")) continue;
-    if (await isManagerExtension(resource.path, resource.metadata.packageRoot)) continue;
     const resolved = await canonical(resource.path);
     if (seen.has(resolved)) continue;
+    const packageName = await resolvePackageName(resolved, {
+      packageRoot: resource.metadata.packageRoot,
+      stopDirs,
+    });
+    if (await isManagerExtension(resolved, packageName)) continue;
     seen.add(resolved);
     const projectFile =
       resource.metadata.scope === "project"
@@ -96,19 +126,39 @@ export async function discoverSubagentExtensions(options: {
     const id = agentFile
       ? AGENT_DIR_EXTENSION_PREFIX + agentFile.split(path.sep).join("/")
       : (projectFile ?? resolved);
-    extensions.push({ id, path: resolved });
+    extensions.push({ id, path: resolved, ...(packageName ? { packageName } : {}) });
   }
   return extensions;
 }
 
+export function isDefaultEnabledExtension(
+  ext: Pick<DiscoveredSubagentExtension, "packageName">,
+): boolean {
+  return isDefaultEnabledPackage(ext.packageName);
+}
+
+export function isExtensionSelected(
+  ext: DiscoveredSubagentExtension,
+  selection: SubagentExtensionSelection,
+): boolean {
+  if (selection === false) return false;
+  if (selection === true) return true;
+  if (Array.isArray(selection)) return selection.includes(ext.id) || selection.includes(ext.path);
+  if (selection === "defaults") return isDefaultEnabledExtension(ext);
+  const deny = new Set(selection.deny ?? []);
+  const allow = new Set(selection.allow ?? []);
+  if (deny.has(ext.id) || deny.has(ext.path)) return false;
+  if (allow.has(ext.id) || allow.has(ext.path)) return true;
+  if (ext.packageName !== undefined && deny.has(ext.packageName)) return false;
+  if (ext.packageName !== undefined && allow.has(ext.packageName)) return true;
+  return isDefaultEnabledExtension(ext);
+}
+
 /** Intersect saved selections with current trusted discovery; never load arbitrary saved paths. */
 export function selectSubagentExtensions(
-  available: DiscoveredSubagentExtension[],
-  selection: boolean | readonly string[],
+  available: readonly DiscoveredSubagentExtension[],
+  selection: SubagentExtensionSelection,
 ): string[] {
   if (selection === false) return [];
-  const selected = new Set(selection === true ? [] : selection);
-  return available
-    .filter(({ id, path }) => selection === true || selected.has(id) || selected.has(path))
-    .map(({ path }) => path);
+  return available.filter((ext) => isExtensionSelected(ext, selection)).map(({ path }) => path);
 }

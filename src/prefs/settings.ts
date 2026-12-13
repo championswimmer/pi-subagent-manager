@@ -52,10 +52,18 @@ export const MODEL_SELECTION_MODES = [
 ] as const;
 export type ModelSelectionMode = (typeof MODEL_SELECTION_MODES)[number];
 
-/** Legacy booleans mean all/none; arrays pin the selected canonical file paths. */
+/**
+ * `"defaults"` uses the curated allowlist/blocklist; `{ allow, deny }` saves overrides on top of
+ * `"defaults"`; legacy booleans mean all/none; arrays pin the selected canonical file paths.
+ */
 /** Literal settings prefix, anchored to Pi's resolved agent directory. */
 export const AGENT_DIR_EXTENSION_PREFIX = "$PI_CODING_AGENT_DIR/";
-export type SubagentExtensionSelection = boolean | string[];
+export interface SubagentExtensionOverrides {
+  allow?: string[];
+  deny?: string[];
+}
+export type SubagentExtensionSelection =
+  "defaults" | boolean | string[] | SubagentExtensionOverrides;
 
 export function settingsValueEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -99,7 +107,7 @@ export const DEFAULT_MANAGER_SETTINGS: ManagerSettings = {
   costIcon: "money",
   nerdFontIcons: false,
   loaderStyle: "circle",
-  subagentExtensions: false,
+  subagentExtensions: "defaults",
   checklistIntegration: false,
   housekeepingEnabled: false,
   forkHistorySummaries: false,
@@ -182,9 +190,40 @@ function isExtensionSelectionPath(entry: unknown): entry is string {
   );
 }
 
+function parseSubagentExtensionList(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every(isExtensionSelectionPath)) {
+    throw new Error(requirement("subagentExtensions"));
+  }
+  return [...new Set(value)].sort();
+}
+
+function parseSubagentExtensions(value: unknown): SubagentExtensionSelection {
+  if (value === "defaults" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return parseSubagentExtensionList(value);
+  if (typeof value !== "object" || value === null) {
+    throw new Error(requirement("subagentExtensions"));
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length === 0 || keys.some((key) => key !== "allow" && key !== "deny")) {
+    throw new Error(requirement("subagentExtensions"));
+  }
+  const allow = Object.hasOwn(record, "allow") ? parseSubagentExtensionList(record.allow) : [];
+  const deny = Object.hasOwn(record, "deny") ? parseSubagentExtensionList(record.deny) : [];
+  const denySet = new Set(deny);
+  if (allow.some((entry) => denySet.has(entry))) {
+    throw new Error("subagentExtensions allow and deny cannot contain the same entry");
+  }
+  if (allow.length === 0 && deny.length === 0) return "defaults";
+  return {
+    ...(allow.length > 0 ? { allow } : {}),
+    ...(deny.length > 0 ? { deny } : {}),
+  };
+}
+
 function requirement(key: (typeof KEYS)[number]): string {
   if (key === "subagentExtensions")
-    return "subagentExtensions must be a boolean or an array of absolute, project-relative, or $PI_CODING_AGENT_DIR paths";
+    return 'subagentExtensions must be a boolean, "defaults", an array of absolute, project-relative, or $PI_CODING_AGENT_DIR paths, or an { allow, deny } override object';
   if (
     key === "nerdFontIcons" ||
     key === "checklistIntegration" ||
@@ -246,13 +285,7 @@ function parseSettings(content: string): Partial<ManagerSettings> {
       continue;
     }
     if (key === "subagentExtensions") {
-      if (
-        typeof value !== "boolean" &&
-        !(Array.isArray(value) && value.every(isExtensionSelectionPath))
-      )
-        throw new Error(requirement(key));
-      layer.subagentExtensions =
-        typeof value === "boolean" ? value : [...new Set(value as string[])].sort();
+      layer.subagentExtensions = parseSubagentExtensions(value);
       continue;
     }
     if (key === "housekeepingModel") {

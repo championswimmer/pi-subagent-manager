@@ -897,6 +897,51 @@ test("isolated real SDK driver without credentials", async (t) => {
     );
 
     await t.test(
+      "defaults policy loads allowlisted packages, skips blocklisted packages, and honors { allow, deny } overrides",
+      async () => {
+        const extensionDir = path.join(directory, "extensions");
+        const pruneDir = path.join(extensionDir, "prune-pkg");
+        const cacheDir = path.join(extensionDir, "cache-pkg");
+        const hook = (marker: string) => `export default function(pi) {
+        pi.on("before_agent_start", (event) => {
+          event.systemPromptOptions.appendSystemPrompt += "\\n" + ${JSON.stringify(marker)};
+        });
+      }`;
+        try {
+          await mkdir(pruneDir, { recursive: true });
+          await mkdir(cacheDir, { recursive: true });
+          await writeFile(
+            path.join(pruneDir, "package.json"),
+            JSON.stringify({ name: "pi-context-prune" }),
+          );
+          await writeFile(path.join(pruneDir, "index.ts"), hook("ALLOWLISTED PRUNE"));
+          await writeFile(
+            path.join(cacheDir, "package.json"),
+            JSON.stringify({ name: "pi-cache-graph" }),
+          );
+          await writeFile(path.join(cacheDir, "index.ts"), hook("BLOCKLISTED CACHE"));
+
+          subagentExtensions = "defaults";
+          const defaultsDriver = await create(options({ path: "/root/policy-defaults" }));
+          await defaultsDriver.prompt("check defaults policy");
+          assert.match(requests.at(-1)!.system, /ALLOWLISTED PRUNE/);
+          assert.doesNotMatch(requests.at(-1)!.system, /BLOCKLISTED CACHE/);
+          await defaultsDriver.dispose();
+
+          subagentExtensions = { allow: ["pi-cache-graph"], deny: ["pi-context-prune"] };
+          const overrideDriver = await create(options({ path: "/root/policy-overrides" }));
+          await overrideDriver.prompt("check overrides policy");
+          assert.doesNotMatch(requests.at(-1)!.system, /ALLOWLISTED PRUNE/);
+          assert.match(requests.at(-1)!.system, /BLOCKLISTED CACHE/);
+          await overrideDriver.dispose();
+        } finally {
+          subagentExtensions = false;
+          await rm(extensionDir, { recursive: true, force: true });
+        }
+      },
+    );
+
+    await t.test(
       "discovery resolves the same model and effective thinking as new drivers",
       async () => {
         const assertSpawnMatches = async (type: DriverOptions["type"], parentPath = "/root") => {

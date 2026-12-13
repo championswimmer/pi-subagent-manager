@@ -20,7 +20,7 @@ All keys are optional. Defaults:
   "costDisplay": "pi-footer-status",
   "costValue": "subagents",
   "costIcon": "money",
-  "subagentExtensions": false,
+  "subagentExtensions": "defaults",
   "checklistIntegration": false,
   "housekeepingEnabled": false,
   "housekeepingModel": "",
@@ -108,11 +108,30 @@ See [Subagent dollar totals in pi-footer](pi-footer.md) for step-by-step setup a
 
 ## [labs] Subagent extensions (`subagentExtensions`)
 
-Experimental per-extension chooser, **none enabled by default**. Open **[lab] Subagent extensions** in `/agents settings`. Use ↑/↓ or Tab to navigate, Space/Enter to toggle each extension, and Esc/Back to return. Then **Save and apply** (Ctrl+S) in the outer settings dialog; outer Cancel discards edits. Saved paths appear in row help so identically named extensions can be distinguished.
+Experimental per-extension chooser, **curated `"defaults"` enabled by default**. Open **[lab] Subagent extensions** in `/agents settings`. Use ↑/↓ or Tab to navigate, Space/Enter to toggle each extension, and Esc/Back to return. Then **Save and apply** (Ctrl+S) in the outer settings dialog; outer Cancel discards edits. Saved paths and the default rationale appear in row help so identically named extensions can be distinguished.
 
-Example: `"subagentExtensions": ["$PI_CODING_AGENT_DIR/extensions/example.ts", ".pi/extensions/project.ts"]`. The chooser saves global extensions inside Pi's resolved agent directory with the literal `$PI_CODING_AGENT_DIR/` prefix, which works with the default or a custom agent directory and does not require shell expansion. It saves project extensions inside the working directory as relative paths so the same selection works in another worktree. Files outside their respective directories keep absolute paths. Existing absolute selections still work where they match discovery; saving through the chooser converts matching paths to portable entries when possible.
+With `"defaults"`, `pi-subagent-manager` automatically loads installed packages from its tested allowlist and leaves parent-level or conflicting packages off (soft-blocked):
 
-The selected set is persisted in the existing Global/Current Project settings layer. Legacy `true` still means all discoverable extensions and `false` means none; opening and closing the chooser converts that value to an explicit draft selection, persisted only on Save and apply. Newly discovered extensions are not automatically enabled after an explicit selection is saved. Saved paths that are no longer discoverable are shown as **Unavailable**, can be toggled off, and never load.
+| Package | Default | Rationale |
+| --- | --- | --- |
+| `pi-background-monitor` | **On** | Subagent-aware background job monitor sharing limits and broker with `/root`. |
+| `pi-context-decisions` | **On** | Filters skills and tools per prompt in subagents and routes diagnostics to `/root`. |
+| `pi-context-prune` | **On** | Prunes long tool-call chains inside each subagent's own session context. |
+| `pi-faster` | **On** | Applies the global `/fast` priority tier setting to subagent provider requests. |
+| `pi-gauge` | **On** | Records TTFT and token throughput samples into child sessions for `/gauge graph`. |
+| `pi-statistics` | **On** | Tracks subagent decision-model `classify()` calls in `pi-statistics` usage logs. |
+| `pi-cache-graph` | **Off (blocked)** | Parent-level only: `/cache graph` already reads subagent transcripts directly from disk. |
+| `pi-context-usage` | **Off (blocked)** | Parent-level only: interactive `/context` TUI command is unused in headless subagents. |
+| `pi-gh-footer` | **Off (blocked)** | Parent footer widget only: spawns periodic `git`/`gh` polling with no footer UI in subagents. |
+| `pi-checklist` | **Off (blocked)** | Parent-level checklist: loading in children creates isolated invisible checklists and shadows parent-bridged checklist tools. |
+
+Allowlisted packages that are not installed are simply skipped. Any other discovered or local extension defaults to **Off** and can be toggled on. Soft-blocked extensions can still be manually toggled **On** in the chooser (shown as `On (override)`). `pi-subagent-manager` itself is always hard-excluded.
+
+Per-extension changes save as `{ allow, deny }` override deltas relative to `"defaults"`, e.g. `"subagentExtensions": { "allow": ["$PI_CODING_AGENT_DIR/extensions/example.ts"], "deny": ["$PI_CODING_AGENT_DIR/npm/node_modules/pi-gauge/dist/index.js"] }` (package names such as `"pi-cache-graph"` or `"pi-gauge"` are also accepted in `allow`/`deny`, with exact paths taking precedence). Saving with empty overrides collapses back to `"defaults"`, so newly installed allowlisted packages continue to enable automatically. Inside the submenu, **Reset to defaults** restores `"defaults"`, and **Disable all** sets `false`.
+
+The chooser saves global extensions inside Pi's resolved agent directory with the literal `$PI_CODING_AGENT_DIR/` prefix, which works with the default or a custom agent directory and does not require shell expansion. It saves project extensions inside the working directory as relative paths so the same selection works in another worktree. Files outside their respective directories keep absolute paths. Existing absolute selections still work where they match discovery; saving through the chooser converts matching paths to portable entries when possible.
+
+The selected set is persisted in the existing Global/Current Project settings layer. Legacy `true` (all discoverable extensions), `false` (none), and `string[]` (explicit pinned path list) remain supported; opening and closing without edits preserves legacy values, while toggling an item converts to `{ allow, deny }` overrides. Saved paths or overrides that are no longer discoverable are shown as **Unavailable**, can be toggled off to clean up, and never load.
 
 The chooser includes **auto-discovered files**, not just paths listed in `settings.json` or packages:
 

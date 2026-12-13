@@ -84,7 +84,7 @@ const settings = (
   costIcon: "money",
   nerdFontIcons,
   loaderStyle: "circle",
-  subagentExtensions: false,
+  subagentExtensions: "defaults",
   checklistIntegration: false,
   housekeepingEnabled: false,
   forkHistorySummaries: false,
@@ -125,7 +125,7 @@ test("missing files return a fresh copy of defaults without diagnostics", (t) =>
       costIcon: "money",
       nerdFontIcons: false,
       loaderStyle: "circle",
-      subagentExtensions: false,
+      subagentExtensions: "defaults",
       checklistIntegration: false,
       housekeepingEnabled: false,
       forkHistorySummaries: false,
@@ -386,7 +386,7 @@ test("save writes canonical 0600 files, creates owned directories, and reloads w
     costIcon: "money",
     nerdFontIcons: false,
     loaderStyle: "circle",
-    subagentExtensions: false,
+    subagentExtensions: "defaults",
     checklistIntegration: false,
     housekeepingEnabled: false,
     forkHistorySummaries: false,
@@ -710,9 +710,9 @@ test("invalid cost values and icons reject the entire layer and refuse saving", 
   }
 });
 
-test("subagent extensions preserve legacy booleans and reject invalid scalar settings", (t) => {
+test("subagent extensions preserve legacy booleans, support defaults/overrides, and reject invalid settings", (t) => {
   const f = fixture(t);
-  assert.equal(load(f).settings.subagentExtensions, false);
+  assert.equal(load(f).settings.subagentExtensions, "defaults");
   save(f, "user", { ...DEFAULTS, subagentExtensions: true });
   assert.equal(load(f).settings.subagentExtensions, true);
   save(f, "project", { ...DEFAULTS, subagentExtensions: false });
@@ -723,6 +723,40 @@ test("subagent extensions preserve legacy booleans and reject invalid scalar set
   assert.equal(invalid.settings.subagentExtensions, true);
   assert.match(invalid.diagnostics.join("\n"), /subagentExtensions must be a boolean/);
   rejects(() => save(f, "user", { ...DEFAULTS, subagentExtensions: 1 }), /must be a boolean/);
+
+  // Override objects round-trip, deduplicate, sort, and collapse empty overrides to "defaults".
+  const overrides = {
+    deny: ["pi-gauge", "pi-context-prune", "pi-gauge"],
+    allow: ["pi-cache-graph", ".pi/extensions/local.ts"],
+  };
+  save(f, "project", { ...DEFAULTS, subagentExtensions: overrides });
+  assert.deepEqual(load(f).settings.subagentExtensions, {
+    allow: [".pi/extensions/local.ts", "pi-cache-graph"],
+    deny: ["pi-context-prune", "pi-gauge"],
+  });
+  save(f, "project", { ...DEFAULTS, subagentExtensions: { allow: [], deny: [] } });
+  assert.equal(load(f).settings.subagentExtensions, "defaults");
+
+  for (const badOverride of [
+    {},
+    { extra: [] },
+    { allow: ["a.ts"], extra: [] },
+    { allow: ["../outside.ts"] },
+    { deny: [123] },
+  ]) {
+    rejects(
+      () => save(f, "user", { ...DEFAULTS, subagentExtensions: badOverride }),
+      /subagentExtensions must be/,
+    );
+  }
+  rejects(
+    () =>
+      save(f, "user", {
+        ...DEFAULTS,
+        subagentExtensions: { allow: ["pi-cache-graph"], deny: ["pi-cache-graph"] },
+      }),
+    /cannot contain the same entry/,
+  );
 });
 
 test("layer snapshots preserve validated provenance, precedence and legacy normalization", (t) => {
@@ -1280,6 +1314,7 @@ test("extension selections round-trip, override layers and compare structurally"
     [1],
     [null],
     {},
+    "invalid",
   ]) {
     rejects(
       () => save(f, "user", { ...DEFAULTS, subagentExtensions: invalid }),
