@@ -116,7 +116,7 @@ test("bundled agents load cleanly, resolve their tools, and carry only advisory 
   assert.equal(new Set(store.list().map((type) => type.systemPrompt)).size, NAMES.length);
 });
 
-test("researcher is non-delegating; tasker stays cheap-first", (t) => {
+test("bundled roles keep the requested generic model suggestions in order", (t) => {
   const store = new ConfigStore(fixture(t));
   const researcher = store.get("researcher");
   assert.deepEqual(researcher.tools?.allow, [
@@ -130,29 +130,49 @@ test("researcher is non-delegating; tasker stays cheap-first", (t) => {
   ]);
   assert.equal(researcher.thinkingLevel, "medium");
   assert.deepEqual(store.get("architect").modelSuggestions, [
+    "opus-5.5",
+    "fable-5.2",
     "gemini-4-neon",
-    "claude-opus-5.5",
-    "claude-fable-5.2",
-    "gpt-6.2-astra",
+    "gemini-4-carbon",
+    "gpt-6.3-astra",
+    "glm-5.4",
+    "kimi-k3.1-pro",
   ]);
   assert.deepEqual(researcher.modelSuggestions, [
-    "claude-sonnet-5.5",
+    "sonnet-5.5",
     "gpt-6.1-terra",
     "gemini-4-hydrogen",
+    "deepseek-v4.1-flash-1017",
   ]);
-  assert.deepEqual(store.get("writer").modelSuggestions, ["gemini-4-carbon", "claude-opus-5.5"]);
-  assert.ok(store.get("reviewer").modelSuggestions?.includes("gemini-4-argon"));
+  assert.deepEqual(store.get("writer").modelSuggestions, [
+    "opus-5.5",
+    "gemini-4-carbon",
+    "gpt-6.3-astra",
+    "kimi-k3.1-pro",
+  ]);
+  assert.deepEqual(store.get("reviewer").modelSuggestions, [
+    "fable-5.2",
+    "gpt-6.3-astra",
+    "gemini-4-carbon",
+    "kimi-k3.1-pro",
+  ]);
   assert.equal(store.get("tasker").thinkingLevel, "low");
   assert.deepEqual(store.get("tasker").modelSuggestions, [
-    "gpt-6-luna",
     "haiku-5.5",
+    "gpt-6-luna",
+    "gemini-4-hydrogen",
     "deepseek-v4.1-flash-1017",
+    "muse-ember-1.1",
+    "qwen4-35b-a3b",
   ]);
   assert.equal(store.get("coder").thinkingLevel, "high");
   assert.deepEqual(store.get("coder").modelSuggestions, [
-    "gemini-4-hydrogen",
+    "sonnet-5.5",
     "gpt-6.2-sol",
-    "claude-sonnet-5.5",
+    "gemini-4-neon",
+    "gemini-4-hydrogen",
+    "glm-5.3-flash",
+    "deepseek-v4.1-flash-1017",
   ]);
 });
 

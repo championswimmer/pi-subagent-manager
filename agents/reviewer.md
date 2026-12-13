@@ -5,11 +5,10 @@ description: Non-mutating review of scoped changes or existing code for demonstr
 thinkingLevel: high
 color: warning
 modelSuggestions:
-  - gpt-6.1-sol
-  - sonnet-5.5
-  - opus-5.5
-  - glm-5.3
-  - gemini-4-argon
+  - fable-5.2
+  - gpt-6.3-astra
+  - gemini-4-carbon
+  - kimi-k3.1-pro
 tools:
   allow:
     - read

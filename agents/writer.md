@@ -5,8 +5,10 @@ description: Draft or revise original long-form prose for a stated audience and 
 thinkingLevel: medium
 color: thinkingXhigh
 modelSuggestions:
+  - opus-5.5
   - gemini-4-carbon
-  - claude-opus-5.5
+  - gpt-6.3-astra
+  - kimi-k3.1-pro
 tools:
   allow:
     - read
