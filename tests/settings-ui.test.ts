@@ -1316,7 +1316,7 @@ test("Footer submenu and pickers fit narrow terminals and save to project scope"
   }
 });
 
-test("[lab] Subagent extensions chooses files, saves, cancels and handles empty/narrow views", async (t) => {
+test("[lab] Subagent extensions chooses files, saves overrides, resets and handles empty/narrow views", async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-extension-picker-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const file = "$PI_CODING_AGENT_DIR/extensions/one.ts";
@@ -1325,21 +1325,23 @@ test("[lab] Subagent extensions chooses files, saves, cancels and handles empty/
     root,
     extensions: ["one.ts", "two.ts"],
   });
-  assert.deepEqual(enabled.loaded.settings.subagentExtensions, [file]);
+  assert.deepEqual(enabled.loaded.settings.subagentExtensions, { allow: [file] });
   assert.equal(
     enabled.menus[0]!.rows.find((row) => row.id === "subagentExtensions")!.value,
-    "None",
+    "Defaults",
   );
-  assert.equal(enabled.menus[2]!.rows.find((row) => row.id === file)!.value, "On");
+  assert.equal(enabled.menus[2]!.rows.find((row) => row.id === file)!.value, "On (custom)");
   assert.equal(enabled.menus[2]!.rows.find((row) => row.id === second)!.value, "Off");
   const cancelled = await run(t, ["subagentExtensions", second, undefined, "cancel"], { root });
-  assert.deepEqual(cancelled.loaded.settings.subagentExtensions, [file]);
+  assert.deepEqual(cancelled.loaded.settings.subagentExtensions, { allow: [file] });
   assert.equal(cancelled.applied, 0);
-  const legacyAll = await run(t, ["subagentExtensions", undefined, "save"], {
+  // Opening and closing without edits keeps legacy true unchanged.
+  const legacyAllKeep = await run(t, ["subagentExtensions", undefined, "save"], {
     root,
     settings: { ...DEFAULT_MANAGER_SETTINGS, subagentExtensions: true },
   });
-  assert.deepEqual(legacyAll.loaded.settings.subagentExtensions, [file, second]);
+  assert.equal(legacyAllKeep.loaded.settings.subagentExtensions, true);
+  // Migrating an absolute path inside a legacy list keeps legacy list semantics with portable IDs.
   const migrated = await run(t, ["subagentExtensions", "back", "save"], {
     root,
     settings: {
@@ -1349,25 +1351,94 @@ test("[lab] Subagent extensions chooses files, saves, cancels and handles empty/
   });
   assert.equal(migrated.menus[1]!.rows.find((row) => row.id === file)!.value, "On");
   assert.deepEqual(migrated.loaded.settings.subagentExtensions, [file]);
+  // Toggling an item while on legacy true converts to overrides relative to defaults.
   const legacy = await run(t, ["subagentExtensions", file, undefined, "save"], {
     root,
     settings: { ...DEFAULT_MANAGER_SETTINGS, subagentExtensions: true },
   });
-  assert.deepEqual(legacy.loaded.settings.subagentExtensions, [second]);
-  const disabled = await run(t, ["subagentExtensions", second, undefined, "save"], { root });
-  assert.deepEqual(disabled.loaded.settings.subagentExtensions, []);
+  assert.deepEqual(legacy.loaded.settings.subagentExtensions, { allow: [second] });
+  const reset = await run(t, ["subagentExtensions", "reset-defaults", undefined, "save"], { root });
+  assert.equal(reset.loaded.settings.subagentExtensions, "defaults");
+  const disableAll = await run(t, ["subagentExtensions", "disable-all", undefined, "save"], {
+    root,
+  });
+  assert.equal(disableAll.loaded.settings.subagentExtensions, false);
   const unavailable = join(root, "missing.ts");
   const stale = await run(t, ["subagentExtensions", unavailable, undefined, "save"], {
     root,
-    settings: { ...DEFAULT_MANAGER_SETTINGS, subagentExtensions: [unavailable] },
+    settings: { ...DEFAULT_MANAGER_SETTINGS, subagentExtensions: { allow: [unavailable] } },
   });
   assert.equal(stale.menus[1]!.rows.find((row) => row.id === unavailable)!.value, "Unavailable");
-  assert.deepEqual(stale.loaded.settings.subagentExtensions, []);
+  assert.equal(stale.loaded.settings.subagentExtensions, "defaults");
   for (const width of [20, 40, 80]) {
     const empty = await run(t, ["subagentExtensions", undefined, "save"], { width });
-    assert.deepEqual(empty.loaded.settings.subagentExtensions, []);
+    assert.equal(empty.loaded.settings.subagentExtensions, "defaults");
     assert.match(empty.menus[1]!.rows[0]!.help!, /No extensions available/);
     assert.ok(empty.renders.every((lines) => lines.every((line) => visibleWidth(line) <= width)));
+  }
+});
+test("extension chooser shows built-in allowlist/blocklist defaults, rationales, and overrides", async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-policy-extension-picker-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const agentDir = join(root, "agent");
+  const pruneDir = join(agentDir, "extensions", "prune");
+  const cacheDir = join(agentDir, "extensions", "cache");
+  mkdirSync(pruneDir, { recursive: true });
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(join(pruneDir, "package.json"), JSON.stringify({ name: "pi-context-prune" }));
+  writeFileSync(join(pruneDir, "index.ts"), "export default function() {}");
+  writeFileSync(join(cacheDir, "package.json"), JSON.stringify({ name: "pi-cache-graph" }));
+  writeFileSync(join(cacheDir, "index.ts"), "export default function() {}");
+
+  const pruneId = "$PI_CODING_AGENT_DIR/extensions/prune/index.ts";
+  const cacheId = "$PI_CODING_AGENT_DIR/extensions/cache/index.ts";
+
+  // Initially defaults: prune is On (default), cache is Off (blocked). Toggle both.
+  const toggled = await run(t, ["subagentExtensions", pruneId, cacheId, "back", "save"], {
+    root,
+    agentDir,
+  });
+  const initialMenu = toggled.menus[1]!;
+  const pruneInitial = initialMenu.rows.find((row) => row.id === pruneId)!;
+  const cacheInitial = initialMenu.rows.find((row) => row.id === cacheId)!;
+  assert.equal(pruneInitial.label, "[x] pi-context-prune");
+  assert.equal(pruneInitial.value, "On (default)");
+  assert.match(pruneInitial.help!, /Default: On —/);
+  assert.equal(cacheInitial.label, "[ ] pi-cache-graph");
+  assert.equal(cacheInitial.value, "Off (blocked)");
+  assert.match(cacheInitial.help!, /Not recommended for subagents \(Default: Off\)/);
+
+  // After toggling cache On, it shows warning override; outer row summarizes (+1, -1).
+  const cacheAfter = toggled.menus[3]!.rows.find((row) => row.id === cacheId)!;
+  assert.equal(cacheAfter.label, "[x] pi-cache-graph");
+  assert.equal(cacheAfter.value, "On (override)");
+  assert.equal(cacheAfter.valueColor, "warning");
+  assert.equal(
+    toggled.menus[4]!.rows.find((row) => row.id === "subagentExtensions")!.value,
+    "Defaults (+1, -1)",
+  );
+  assert.deepEqual(toggled.loaded.settings.subagentExtensions, {
+    allow: [cacheId],
+    deny: [pruneId],
+  });
+
+  // Toggling both back restores "defaults".
+  const restored = await run(t, ["subagentExtensions", pruneId, cacheId, "back", "save"], {
+    root,
+    agentDir,
+  });
+  assert.equal(restored.loaded.settings.subagentExtensions, "defaults");
+
+  // Narrow rendering with populated extension list + action rows fits width.
+  for (const width of [20, 40, 80]) {
+    const rendered = await run(t, ["subagentExtensions", undefined, "cancel"], {
+      root,
+      agentDir,
+      width,
+    });
+    assert.ok(
+      rendered.renders.every((lines) => lines.every((line) => visibleWidth(line) <= width)),
+    );
   }
 });
 test("extension chooser lists auto-discovered files from custom agentDir and only trusted project files", async (t) => {
@@ -1389,17 +1460,18 @@ test("extension chooser lists auto-discovered files from custom agentDir and onl
     (file) => `$PI_CODING_AGENT_DIR/extensions/${file}`,
   );
   const userFile = userIds[0]!;
+  const isExtRow = (id: string) => id !== "back" && id !== "reset-defaults" && id !== "disable-all";
   const untrusted = await run(t, ["subagentExtensions", userFile, "back", "save"], {
     root,
     agentDir,
   });
   assert.deepEqual(
-    untrusted.menus[1]!.rows.filter((row) => row.id !== "back")
+    untrusted.menus[1]!.rows.filter((row) => isExtRow(row.id))
       .map((row) => row.id)
       .sort(),
     [...userIds].sort(),
   );
-  assert.deepEqual(untrusted.loaded.settings.subagentExtensions, [userFile]);
+  assert.deepEqual(untrusted.loaded.settings.subagentExtensions, { allow: [userFile] });
   const projectIds = projectFiles.map((file) => relative(root, file));
   const projectFile = projectIds[0]!;
   const trusted = await run(t, ["subagentExtensions", projectFile, "back", "save"], {
@@ -1408,12 +1480,14 @@ test("extension chooser lists auto-discovered files from custom agentDir and onl
     trusted: true,
   });
   assert.deepEqual(
-    trusted.menus[1]!.rows.filter((row) => row.id !== "back")
+    trusted.menus[1]!.rows.filter((row) => isExtRow(row.id))
       .map((row) => row.id)
       .sort(),
     [...userIds, ...projectIds].sort(),
   );
-  assert.deepEqual(trusted.loaded.settings.subagentExtensions, [userFile, projectFile].sort());
+  assert.deepEqual(trusted.loaded.settings.subagentExtensions, {
+    allow: [userFile, projectFile].sort(),
+  });
   // Directory entry points use their folder names; standalone extensions keep their filenames.
   for (const file of [...userIds, ...projectIds]) {
     const row = trusted.menus[1]!.rows.find((row) => row.id === file)!;

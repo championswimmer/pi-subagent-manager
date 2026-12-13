@@ -293,7 +293,7 @@ export function createDriverFactory(
   getModelSelection: () => ModelSelectionMode = () => "pick-first-scoped",
   getToolFiltering: () => ToolFilteringMode = () => "allowed",
   getInheritedTools: () => InheritedToolSource = () => ({ tools: [], activeNames: [] }),
-  getSubagentExtensions: () => SubagentExtensionSelection = () => false,
+  getSubagentExtensions: () => SubagentExtensionSelection = () => "defaults",
   getRootShellSettings: () => { shellCommandPrefix?: string; shellPath?: string } = () => ({}),
 ): DriverFactory & {
   resolveAgentSettings(type: AgentType, parentPath: string): ResolvedAgentSettings;

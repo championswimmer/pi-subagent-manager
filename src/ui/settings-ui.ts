@@ -1,5 +1,12 @@
 import type { ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
-import { discoverSubagentExtensions, extensionDisplayName } from "../orch/extensions.ts";
+import { extensionPolicyFor } from "../orch/extension-policy.ts";
+import {
+  discoverSubagentExtensions,
+  extensionDisplayName,
+  isDefaultEnabledExtension,
+  isExtensionSelected,
+  type DiscoveredSubagentExtension,
+} from "../orch/extensions.ts";
 import type { ConfigStore } from "../prefs/config.ts";
 import {
   canOpenDialog,
@@ -24,6 +31,7 @@ import {
   setManagerProjectSettings,
   type ManagerSettings,
   type ModelSelectionMode,
+  type SubagentExtensionSelection,
   type SubagentMode,
   type ThreadLimitPolicy,
   type ToolFilteringMode,
@@ -220,55 +228,243 @@ function provenanceLegend(theme: Theme): string {
   );
 }
 
+function formatSubagentExtensionsValue(selection: SubagentExtensionSelection): string {
+  if (selection === "defaults") return "Defaults";
+  if (selection === false) return "None";
+  if (selection === true) return "All (legacy)";
+  if (Array.isArray(selection)) return `${selection.length} selected`;
+  const parts: string[] = [];
+  if (selection.allow?.length) parts.push(`+${selection.allow.length}`);
+  if (selection.deny?.length) parts.push(`-${selection.deny.length}`);
+  return parts.length ? `Defaults (${parts.join(", ")})` : "Defaults";
+}
+
+function extensionRowStatus(
+  ext: DiscoveredSubagentExtension,
+  enabled: boolean,
+  inOverridesMode: boolean,
+): { value: string; valueColor?: "warning"; helpDetail: string } {
+  const policy = extensionPolicyFor(ext.packageName);
+  const defaultOn = policy?.policy === "allow";
+  const helpDetail =
+    policy?.policy === "allow"
+      ? `Default: On — ${policy.reason}`
+      : policy?.policy === "block"
+        ? `Not recommended for subagents (Default: Off) — ${policy.reason}`
+        : "Default: Off — Reload this extension in newly opened subagent sessions.";
+  if (enabled) {
+    if (policy?.policy === "block") {
+      return { value: "On (override)", valueColor: "warning", helpDetail };
+    }
+    if (inOverridesMode) {
+      return { value: defaultOn ? "On (default)" : "On (custom)", helpDetail };
+    }
+    return { value: "On", helpDetail };
+  }
+  if (policy?.policy === "block") {
+    return { value: "Off (blocked)", helpDetail };
+  }
+  if (inOverridesMode && defaultOn) {
+    return { value: "Off (custom)", helpDetail };
+  }
+  return { value: "Off", helpDetail };
+}
+
 /** Selection edits stay in the outer draft until Save and apply. */
 async function configureSubagentExtensions(
   ctx: ExtensionCommandContext,
   draft: ManagerSettings,
   agentDir: string,
 ): Promise<void> {
-  const discovered = await discoverSubagentExtensions({
-    cwd: ctx.cwd,
-    agentDir,
-    projectTrusted: ctx.isProjectTrusted(),
-  });
-  const available = new Set(discovered.map(({ id }) => id));
-  const idsByPath = new Map(discovered.map(({ path, id }) => [path, id]));
-  const selected = new Set(
-    draft.subagentExtensions === true
-      ? available
-      : (draft.subagentExtensions || []).map((file) => idsByPath.get(file) ?? file),
-  );
-  // Keep stale selections visible and removable; runtime still intersects with discovery.
-  const files = [...new Set([...available, ...selected])].sort();
+  const discovered = (
+    await discoverSubagentExtensions({
+      cwd: ctx.cwd,
+      agentDir,
+      projectTrusted: ctx.isProjectTrusted(),
+    })
+  ).sort((a, b) => a.id.localeCompare(b.id));
+  const byId = new Map(discovered.map((ext) => [ext.id, ext]));
+  const idsByPath = new Map(discovered.map((ext) => [ext.path, ext.id]));
+
+  const allowSet = new Set<string>();
+  const denySet = new Set<string>();
+  const legacySelected = new Set<string>();
+  let workingMode: "overrides" | "none" | "legacy-all" | "legacy-list" = "overrides";
+  let changed = false;
+
+  const normalizeEntry = (entry: string): string => {
+    const normalized = idsByPath.get(entry) ?? entry;
+    if (normalized !== entry) changed = true;
+    return normalized;
+  };
+
+  if (draft.subagentExtensions === "defaults") {
+    workingMode = "overrides";
+  } else if (draft.subagentExtensions === false) {
+    workingMode = "none";
+  } else if (draft.subagentExtensions === true) {
+    workingMode = "legacy-all";
+  } else if (Array.isArray(draft.subagentExtensions)) {
+    workingMode = "legacy-list";
+    for (const file of draft.subagentExtensions) legacySelected.add(normalizeEntry(file));
+  } else {
+    workingMode = "overrides";
+    for (const entry of draft.subagentExtensions.allow ?? []) allowSet.add(normalizeEntry(entry));
+    for (const entry of draft.subagentExtensions.deny ?? []) denySet.add(normalizeEntry(entry));
+  }
+
+  const currentSelection = (): SubagentExtensionSelection => {
+    if (workingMode === "none") return false;
+    if (workingMode === "legacy-all") return true;
+    if (workingMode === "legacy-list") return [...legacySelected].sort();
+    const allow = [...allowSet].sort();
+    const deny = [...denySet].sort();
+    if (allow.length === 0 && deny.length === 0) return "defaults";
+    return {
+      ...(allow.length > 0 ? { allow } : {}),
+      ...(deny.length > 0 ? { deny } : {}),
+    };
+  };
+
+  const matchesDiscovered = (entry: string): boolean =>
+    discovered.some((ext) => ext.id === entry || ext.path === entry || ext.packageName === entry);
+
+  const staleEntries = (): string[] => {
+    if (workingMode === "legacy-list") {
+      return [...legacySelected].filter((entry) => !matchesDiscovered(entry)).sort();
+    }
+    if (workingMode === "overrides") {
+      return [...new Set([...allowSet, ...denySet])]
+        .filter((entry) => !matchesDiscovered(entry))
+        .sort();
+    }
+    return [];
+  };
+
+  const enterOverridesFromCurrent = (): void => {
+    const selection = currentSelection();
+    allowSet.clear();
+    denySet.clear();
+    for (const ext of discovered) {
+      const enabled = isExtensionSelected(ext, selection);
+      const defaultOn = isDefaultEnabledExtension(ext);
+      if (enabled && !defaultOn) allowSet.add(ext.id);
+      else if (!enabled && defaultOn) denySet.add(ext.id);
+    }
+    for (const entry of legacySelected) {
+      if (!matchesDiscovered(entry)) allowSet.add(entry);
+    }
+    legacySelected.clear();
+    workingMode = "overrides";
+  };
+
   let selectedId: string | undefined;
   while (true) {
-    const action = await dialogMenu(
-      ctx,
-      "[lab] Subagent extensions",
-      [
-        ...files.map((file) => ({
-          id: file,
-          label: `${selected.has(file) ? "[x]" : "[ ]"} ${extensionDisplayName(file)}`,
-          value: available.has(file) ? (selected.has(file) ? "On" : "Off") : "Unavailable",
-          help: `${file}\n${available.has(file) ? "Reload this extension in newly opened subagent sessions." : "Not currently discoverable/trusted; will not load. Toggle Off to remove the saved selection."}\nSpace/Enter toggles. Changes are saved only with outer Save and apply.`,
-        })),
-        {
-          id: "back",
-          label: "Back",
-          help: files.length
-            ? "Return to settings; selection is not saved yet."
-            : "No extensions available (configured or auto-discovered). CLI-only, inline, built-in extensions and this manager are excluded.",
-        },
-      ],
-      { selectedId, spaceSelect: true, footer: "↑↓/Tab navigate · Space/Enter toggle · Esc back" },
-    );
+    const selection = currentSelection();
+    const stale = staleEntries();
+    const hasExtensions = discovered.length > 0 || stale.length > 0;
+    const isDefaultState = workingMode === "overrides" && allowSet.size === 0 && denySet.size === 0;
+
+    const rows: DialogRow[] = [
+      ...discovered.map((ext) => {
+        const enabled = isExtensionSelected(ext, selection);
+        const status = extensionRowStatus(ext, enabled, workingMode === "overrides");
+        return {
+          id: ext.id,
+          label: `${enabled ? "[x]" : "[ ]"} ${extensionDisplayName(ext.id, ext.packageName)}`,
+          value: status.value,
+          valueColor: status.valueColor,
+          help: `${ext.id}\n${status.helpDetail}\nSpace/Enter toggles. Changes are saved only with outer Save and apply.`,
+        };
+      }),
+      ...stale.map((entry) => {
+        const inDeny = workingMode === "overrides" && denySet.has(entry) && !allowSet.has(entry);
+        return {
+          id: entry,
+          label: `${inDeny ? "[ ]" : "[x]"} ${extensionDisplayName(entry)}`,
+          value: "Unavailable",
+          help: `${entry}\nNot currently discoverable/trusted; will not load. Toggle to remove the saved override.\nSpace/Enter toggles. Changes are saved only with outer Save and apply.`,
+        };
+      }),
+    ];
+
+    if (!isDefaultState) {
+      rows.push({
+        id: "reset-defaults",
+        label: "Reset to defaults",
+        help: "Restore curated allowlist/blocklist defaults (clears custom allow/deny overrides).",
+      });
+    }
+    if (hasExtensions && workingMode !== "none") {
+      rows.push({
+        id: "disable-all",
+        label: "Disable all",
+        help: "Disable all extensions inside subagents (sets subagentExtensions to false).",
+      });
+    }
+    rows.push({
+      id: "back",
+      label: "Back",
+      help: hasExtensions
+        ? "Return to settings; selection is not saved yet."
+        : "No extensions available (configured or auto-discovered). CLI-only, inline, built-in extensions and this manager are excluded.",
+    });
+
+    const action = await dialogMenu(ctx, "[lab] Subagent extensions", rows, {
+      selectedId,
+      spaceSelect: true,
+      footer: "↑↓/Tab navigate · Space/Enter toggle · Esc back",
+    });
     if (!action || action === "back") {
-      draft.subagentExtensions = [...selected].sort();
+      if (changed) draft.subagentExtensions = currentSelection();
       return;
     }
     selectedId = action;
-    if (selected.has(action)) selected.delete(action);
-    else selected.add(action);
+    if (action === "reset-defaults") {
+      allowSet.clear();
+      denySet.clear();
+      legacySelected.clear();
+      workingMode = "overrides";
+      changed = true;
+      continue;
+    }
+    if (action === "disable-all") {
+      allowSet.clear();
+      denySet.clear();
+      legacySelected.clear();
+      workingMode = "none";
+      changed = true;
+      continue;
+    }
+    const ext = byId.get(action);
+    if (ext) {
+      const wasEnabled = isExtensionSelected(ext, selection);
+      if (workingMode !== "overrides") enterOverridesFromCurrent();
+      allowSet.delete(ext.id);
+      allowSet.delete(ext.path);
+      denySet.delete(ext.id);
+      denySet.delete(ext.path);
+      if (
+        ext.packageName &&
+        !discovered.some(
+          (candidate) => candidate.id !== ext.id && candidate.packageName === ext.packageName,
+        )
+      ) {
+        allowSet.delete(ext.packageName);
+        denySet.delete(ext.packageName);
+      }
+      const defaultOn = isDefaultEnabledExtension(ext);
+      if (wasEnabled && defaultOn) denySet.add(ext.id);
+      else if (!wasEnabled && !defaultOn) allowSet.add(ext.id);
+      changed = true;
+    } else {
+      if (workingMode === "legacy-list") legacySelected.delete(action);
+      else {
+        allowSet.delete(action);
+        denySet.delete(action);
+      }
+      changed = true;
+    }
   }
 }
 
@@ -604,12 +800,8 @@ async function configureAgentsDialog(
           {
             id: "subagentExtensions",
             label: "[lab] Subagent extensions",
-            value: Array.isArray(draft.subagentExtensions)
-              ? `${draft.subagentExtensions.length} selected`
-              : draft.subagentExtensions
-                ? "All (legacy)"
-                : "None",
-            help: "Experimental: reload selected user/trusted-project extension hooks, including auto-discovered .ts/.js files and subdirectory entry points, in separate subagent sessions (not CLI-only or inline extensions). Bugs and unintended consequences may occur if hooks assume main-session state.\nRead limitations: https://github.com/championswimmer/pi-subagent-manager/blob/main/docs/subagent-extension-limitations.md\nSelect individual extensions in the submenu. None by default. Save and apply affects newly opened sessions, not already-open agents.",
+            value: formatSubagentExtensionsValue(draft.subagentExtensions),
+            help: "Experimental: reload selected user/trusted-project extension hooks in separate subagent sessions (not CLI-only or inline extensions). Tested subagent-friendly extensions default On when installed; parent-level or conflicting extensions default Off. Per-extension changes save as allow/deny overrides relative to defaults and affect newly opened sessions.\nRead limitations: https://github.com/championswimmer/pi-subagent-manager/blob/main/docs/subagent-extension-limitations.md",
           },
           checklistRow(draft.checklistIntegration, checklistStatus()),
           {
