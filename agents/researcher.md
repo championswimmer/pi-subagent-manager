@@ -3,9 +3,10 @@ name: researcher
 icon: ""
 description: Evidence-backed local/remote codebase and internet research; source verification, versioned citations, and decision-ready synthesis
 modelSuggestions:
-  - claude-sonnet-5.5
+  - sonnet-5.5
   - gpt-6.1-terra
   - gemini-4-hydrogen
+  - deepseek-v4.1-flash-1017
 thinkingLevel: medium
 color: syntaxVariable
 tools:

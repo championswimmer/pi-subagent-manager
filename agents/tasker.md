@@ -5,9 +5,12 @@ description: Complete bounded jobs with clear criteria, including small coding t
 thinkingLevel: low
 color: success
 modelSuggestions:
-  - gpt-6-luna
   - haiku-5.5
+  - gpt-6-luna
+  - gemini-4-hydrogen
   - deepseek-v4.1-flash-1017
+  - muse-ember-1.1
+  - qwen4-35b-a3b
 tools:
   allow:
     - read

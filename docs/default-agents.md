@@ -40,21 +40,18 @@ Suggestions are chosen by task capability, quality, cost, and speed. API formats
 
 Every `modelSuggestions` entry is a single plain model-name string suitable for fuzzy search—no parentheticals, tier labels, benchmark scores, or provider paths. Those belong in this guide and the audit. Suggestions are advisory: they **do not select a runtime model**. Defaults inherit the parent/default model until configured. Actual runtime preferences belong in `models` as eligible `provider/model-id` identities and are subject to scoped-model filtering.
 
-| Role       | Suggested names, in order                                               | Rationale                                                                                           |
-| ---------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| architect  | `gemini-4-neon`, `claude-opus-5.5`, `claude-fable-5.2`, `gpt-6.2-astra` | User-selected shortlist for ambiguous architecture, difficult constraints, and consequential plans. |
-| coder      | `gemini-4-hydrogen`, `gpt-6.2-sol`, `claude-sonnet-5.5`                 | User-selected implementation shortlist, with high thinking by default.                              |
-| researcher | `claude-sonnet-5.5`, `gpt-6.1-terra`, `gemini-4-hydrogen`               | User-selected research shortlist, with medium thinking by default.                                  |
-| reviewer   | `gpt-6.1-sol`, `sonnet-5.5`, `opus-5.5`, `glm-5.3`, `gemini-4-argon`    | Reasoning and code evidence, without treating premium Astra as necessary for every review.          |
-| tasker     | `gpt-6-luna`, `haiku-5.5`, `deepseek-v4.1-flash-1017`                   | User-selected bounded-task shortlist, with low thinking by default.                                 |
-| writer     | `gemini-4-carbon`, `claude-opus-5.5`                                    | User-selected shortlist for drafting and revision, with medium thinking by default.                 |
+| Role       | Suggested names, in order                                                                                      | Rationale                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| architect  | `opus-5.5`, `fable-5.2`, `gemini-4-neon`, `gemini-4-carbon`, `gpt-6.3-astra`, `glm-5.4`, `kimi-k3.1-pro`       | User-selected shortlist for ambiguous architecture, difficult constraints, and consequential plans. |
+| coder      | `sonnet-5.5`, `gpt-6.2-sol`, `gemini-4-neon`, `gemini-4-hydrogen`, `glm-5.3-flash`, `deepseek-v4.1-flash-1017` | User-selected implementation shortlist, with high thinking by default.                              |
+| researcher | `sonnet-5.5`, `gpt-6.1-terra`, `gemini-4-hydrogen`, `deepseek-v4.1-flash-1017`                                 | User-selected research shortlist, with medium thinking by default.                                  |
+| reviewer   | `fable-5.2`, `gpt-6.3-astra`, `gemini-4-carbon`, `kimi-k3.1-pro`                                               | User-selected shortlist for reasoning and code evidence.                                            |
+| tasker     | `haiku-5.5`, `gpt-6-luna`, `gemini-4-hydrogen`, `deepseek-v4.1-flash-1017`, `muse-ember-1.1`, `qwen4-35b-a3b`  | User-selected bounded-task shortlist, with low thinking by default.                                 |
+| writer     | `opus-5.5`, `gemini-4-carbon`, `gpt-6.3-astra`, `kimi-k3.1-pro`                                                | User-selected shortlist for drafting and revision, with medium thinking by default.                 |
 
-These are choices, not an automatic fallback/escalation chain or a universal quality ranking. The architect, coder, researcher, and writer names use the model-ID suffixes from [OpenRouter](https://openrouter.ai/api/v1/models), cross-checked against the [Pi catalog](https://pi.dev/models) and local `pi --list-models`. Fuzzy matching can surface the same model across providers and normalize version separators (for example, `claude-fable-5.2` and `claude-fable-5-2`). The picker saves the concrete provider/model ID only when selected and confirmed. The historical audit is not a new benchmark evaluation of these updates. Deep-research product results are not automatically results for their underlying base models.
+These are choices, not an automatic fallback/escalation chain or a universal quality ranking. They are provider-neutral aliases, cross-checked against the current resolved [Pi catalog](https://pi.dev/models), local `pi --list-models`, and the [OpenRouter model catalog](https://openrouter.ai/api/v1/models) where needed. Fuzzy matching can surface the same model across providers and normalize version separators (for example, `sonnet-5.5` and `sonnet-5-5`). The picker saves the concrete provider/model ID only when selected and confirmed. The historical audit is not a new benchmark evaluation of these updates. Deep-research product results are not automatically results for their underlying base models.
 
-The November 4, 2026 additions were checked against provider sources and the current catalog:
-
-- Tasker uses `deepseek-v4.1-flash-1017`, the latest V4.1 Flash weight revision. [DeepSeek](https://api-docs.deepseek.com/) serves it through `deepseek-flash`; Pi and OpenRouter also list the explicit `deepseek/deepseek-v4.1-flash-1017` identifier.
-- Reviewer adds `gemini-4-argon` (`google/gemini-4-argon` in the [OpenRouter catalog](https://openrouter.ai/api/v1/models)).
+OpenRouter's model API identifies the tasker Qwen choice as `qwen/qwen4-35b-a3b` (canonical slug `qwen/qwen4-35b-a3b-20261203`), represented here by the provider-neutral alias `qwen4-35b-a3b`. The current resolved Pi catalog does not list a Fable 5.2 entry; `fable-5.2` is retained exactly as requested for architect and reviewer and may therefore produce no picker matches until a catalog variant appears. No provider/model replacement was substituted silently.
 
 ### Quality, price, and speed are different axes
 

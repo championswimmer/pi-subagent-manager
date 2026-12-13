@@ -5,9 +5,12 @@ description: Own complex or long-running implementation, refactoring, debugging,
 thinkingLevel: high
 color: mdCode
 modelSuggestions:
-  - gemini-4-hydrogen
+  - sonnet-5.5
   - gpt-6.2-sol
-  - claude-sonnet-5.5
+  - gemini-4-neon
+  - gemini-4-hydrogen
+  - glm-5.3-flash
+  - deepseek-v4.1-flash-1017
 tools:
   allow:
     - read
