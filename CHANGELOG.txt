@@ -1,3 +1,8 @@
+## [1.20.0]
+
+- [#119](https://github.com/championswimmer/pi-subagent-manager/pull/119) ci: use --force when fetching tags during changelog update
+- [#120](https://github.com/championswimmer/pi-subagent-manager/pull/120) feat: add compact per-version PR changelogs
+
 ## [1.19.0]
 
 - [#118](https://github.com/championswimmer/pi-subagent-manager/pull/118) feat: add curated allowlist/blocklist defaults and overrides for subagent extensions
