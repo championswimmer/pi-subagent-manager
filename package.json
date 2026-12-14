@@ -37,13 +37,15 @@
     "dist/**/*.js",
     "dist/index.d.ts",
     "agents",
-    "README.md"
+    "README.md",
+    "CHANGELOG.txt"
   ],
   "pi": {
     "extensions": [
       "./dist/index.js"
     ],
-    "image": "https://raw.githubusercontent.com/championswimmer/pi-subagent-manager/main/assets/banner.png"
+    "image": "https://raw.githubusercontent.com/championswimmer/pi-subagent-manager/main/assets/banner.png",
+    "changelogPath": "./CHANGELOG.txt"
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
@@ -55,7 +57,10 @@
     "prepack": "npm run build",
     "prepublishOnly": "npm run check && npm run build && npm test",
     "format": "prettier --write --print-width 100 src tests agents .github docs/default-agents.md README.md",
-    "format:check": "prettier --check --print-width 100 src tests agents .github docs/default-agents.md README.md"
+    "format:check": "prettier --check --print-width 100 src tests agents .github docs/default-agents.md README.md",
+    "changelog:generate": "node scripts/generate-changelog.mjs --history-only",
+    "changelog:check": "node scripts/generate-changelog.mjs --history-only --check",
+    "version": "node scripts/generate-changelog.mjs && git add CHANGELOG.txt"
   },
   "dependencies": {
     "fuzzysort": "^4.0.2",
