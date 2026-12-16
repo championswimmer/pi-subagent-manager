@@ -25,6 +25,7 @@ import {
   MAILBOX_FIELD,
 } from "../src/orch/mailbox.ts";
 import { createDriverFactory, isRoutableProviderFailure } from "../src/orch/runtime.ts";
+import { ModelFailureFallthroughState } from "../src/orch/model-failure-fallthrough.ts";
 import type { AgentDriver, DriverEvent, DriverOptions, TranscriptSnapshot } from "../src/types.ts";
 import type {
   ModelSelectionMode,
@@ -268,6 +269,8 @@ test("isolated real SDK driver without credentials", async (t) => {
     let toolFiltering: ToolFilteringMode = "allowed";
     let subagentExtensions: SubagentExtensionSelection = false;
     let rootShellSettings: { shellCommandPrefix?: string; shellPath?: string } = {};
+    let modelFailureFallthrough = false;
+    const modelFailureState = new ModelFailureFallthroughState();
     let inheritedTools: InheritedToolSource = { tools: [], activeNames: [] };
     const factory = createDriverFactory(
       () => ctx,
@@ -276,6 +279,8 @@ test("isolated real SDK driver without credentials", async (t) => {
       () => inheritedTools,
       () => subagentExtensions,
       () => rootShellSettings,
+      () => modelFailureFallthrough,
+      modelFailureState,
     );
     const events: DriverEvent[] = [];
     let pause = false;
@@ -1970,6 +1975,224 @@ test("isolated real SDK driver without credentials", async (t) => {
           ),
           /at or after failover floor runtime-other\/backup/,
         );
+        restoreScope();
+      },
+    );
+
+    await t.test(
+      "Lab fallthrough is shared across branches and steers, mode-safe, memory-only, and ignores legacy markers",
+      async () => {
+        const emitError = (text: string, partial = false) => {
+          scripted = (stream) => {
+            const request = requests.at(-1)!;
+            const error = {
+              ...answer(""),
+              provider: request.model.provider,
+              model: request.model.id,
+              stopReason: "error" as const,
+              errorMessage: text,
+            };
+            if (partial) stream.push({ type: "start", partial: error });
+            stream.push({ type: "error", reason: "error", error });
+            stream.end(error);
+          };
+        };
+        const preferences = [
+          "runtime-test/model/with/slashes",
+          "runtime-test/fallback",
+          "runtime-other/backup",
+        ];
+        setScopedModels(...preferences);
+
+        // Establish an old, branch-local marker while the Lab flag is off.
+        modelFailureFallthrough = false;
+        emitError('OpenAI API error (401): {"error":{"type":"authentication_error"}}');
+        const legacy = await create(modelOptions("/root/lab-legacy-marker", preferences));
+        const legacyCalls = requests.length;
+        next = answer("legacy replacement");
+        await legacy.prompt("write legacy floor");
+        assert.equal(requests.length, legacyCalls + 2);
+        const legacySessionFile = legacy.sessionFile!;
+        const legacyLeaf = legacy.sessionLeafId!;
+        legacy.dispose();
+
+        // Turning on Lab ignores that historical marker and starts at the configured first model.
+        modelFailureFallthrough = true;
+        scripted = undefined;
+        next = answer("ignore historical marker");
+        const sticky = await create(
+          modelOptions("/root/lab-legacy-marker", preferences, {
+            sessionFile: legacySessionFile,
+            sessionLeafId: legacyLeaf,
+          }),
+        );
+        await sticky.prompt("ignore marker");
+        assertModel("runtime-test/model/with/slashes");
+
+        const stickyCalls = requests.length;
+        emitError('OpenAI API error (401): {"error":{"type":"authentication_error"}}');
+        next = answer("shared replacement");
+        await sticky.prompt("fail then fall through");
+        assert.deepEqual(
+          requests.slice(stickyCalls).map(({ model }) => `${model.provider}/${model.id}`),
+          ["runtime-test/model/with/slashes", "runtime-test/fallback"],
+        );
+        assert.equal(countMessages(sticky.snapshot(), "user", "fail then fall through"), 1);
+
+        scripted = undefined;
+        next = answer("steer remains at floor");
+        await sticky.steer("queued future turn");
+        await sticky.prompt("drive queued steer");
+        assertModel("runtime-test/fallback");
+        assert.equal(
+          SessionManager.open(legacySessionFile)
+            .getBranch()
+            .some(
+              (entry) =>
+                entry.type === "custom" &&
+                entry.customType === "pi-subagent:model-failover-floor:v1",
+            ),
+          true,
+          "the ignored marker still exists in persisted history",
+        );
+
+        const fresh = await create(modelOptions("/root/lab-sibling", preferences));
+        next = answer("sibling sees shared floor");
+        await fresh.prompt("sibling");
+        assertModel("runtime-test/fallback");
+        assert.equal(
+          SessionManager.open(fresh.sessionFile!)
+            .getBranch()
+            .some(
+              (entry) =>
+                entry.type === "custom" &&
+                entry.customType === "pi-subagent:model-failover-floor:v1",
+            ),
+          false,
+          "Lab advances never write the legacy marker",
+        );
+
+        // A first-eligible model can be outside the scope in available mode, but not scoped mode.
+        const outsideScope = "runtime-test/fallback";
+        setScopedModels("runtime-test/model/with/slashes", "runtime-other/backup");
+        modelSelection = "pick-first-scoped";
+        const scopedType = { ...options().type, name: "scoped-ladder", models: preferences };
+        emitError('403 {"error":{"type":"permission_denied"}}');
+        const scopedCalls = requests.length;
+        next = answer("scoped skips unavailable B");
+        const scoped = await create(options({ path: "/root/lab-scoped", type: scopedType }));
+        await scoped.prompt("scoped failure");
+        assert.deepEqual(
+          requests.slice(scopedCalls).map(({ model }) => `${model.provider}/${model.id}`),
+          ["runtime-test/model/with/slashes", "runtime-other/backup"],
+        );
+        assert.notEqual(
+          `${requests.at(-1)!.model.provider}/${requests.at(-1)!.model.id}`,
+          outsideScope,
+        );
+
+        modelSelection = "pick-first-available";
+        const availableType = { ...options().type, name: "available-ladder", models: preferences };
+        emitError('401 {"error":{"type":"authentication_error"}}');
+        const availableCalls = requests.length;
+        next = answer("available may use B");
+        const available = await create(
+          options({ path: "/root/lab-available", type: availableType }),
+        );
+        await available.prompt("available failure");
+        assert.deepEqual(
+          requests.slice(availableCalls).map(({ model }) => `${model.provider}/${model.id}`),
+          ["runtime-test/model/with/slashes", outsideScope],
+        );
+
+        const exhaustType = {
+          ...options().type,
+          name: "exhausted-ladder",
+          models: preferences.slice(0, 2),
+        };
+        const exhaustedError = (stream: ReturnType<typeof createAssistantMessageEventStream>) => {
+          const request = requests.at(-1)!;
+          const error = {
+            ...answer(""),
+            provider: request.model.provider,
+            model: request.model.id,
+            stopReason: "error" as const,
+            errorMessage: '401 {"error":{"type":"authentication_error"}}',
+          };
+          stream.push({ type: "error", reason: "error", error });
+          stream.end(error);
+        };
+        scripted = (stream) => {
+          scripted = exhaustedError;
+          exhaustedError(stream);
+        };
+        const exhaustedCalls = requests.length;
+        const exhausted = await create(options({ path: "/root/lab-exhausted", type: exhaustType }));
+        await assert.rejects(exhausted.prompt("exhaust ladder"), /authentication_error/);
+        assert.deepEqual(
+          requests.slice(exhaustedCalls).map(({ model }) => `${model.provider}/${model.id}`),
+          ["runtime-test/model/with/slashes", "runtime-test/fallback"],
+          "exhaustion is one-way and does not wrap",
+        );
+        scripted = undefined;
+        next = answer("stay at exhausted floor");
+        await exhausted.steer("future at final rung");
+        assertModel("runtime-test/fallback");
+
+        // Reliable failure after start is not replayed; it only advances future routing.
+        const partialType = {
+          ...options().type,
+          name: "partial-ladder",
+          models: preferences.slice(0, 2),
+        };
+        modelSelection = "pick-first-scoped";
+        setScopedModels(...preferences.slice(0, 2));
+        emitError('429 {"error":{"type":"credit_balance_exhausted"}}', true);
+        const partialCalls = requests.length;
+        const partial = await create(options({ path: "/root/lab-partial", type: partialType }));
+        await assert.rejects(
+          partial.prompt("partial qualifying failure"),
+          /credit_balance_exhausted/,
+        );
+        assert.equal(
+          requests.length,
+          partialCalls + 1,
+          "started generation must never be replayed",
+        );
+        scripted = undefined;
+        next = answer("future request uses replacement");
+        await partial.steer("future queued steer");
+        await partial.prompt("drive future queued steer");
+        assertModel("runtime-test/fallback");
+
+        // A legacy-routable transient 429 is nonsticky, but generation already started. Managed
+        // ladders must still suppress the SDK turn replay and must not demote the ladder.
+        const nonstickyPartialType = {
+          ...options().type,
+          name: "nonsticky-partial-ladder",
+          models: preferences.slice(0, 2),
+        };
+        emitError('429 {"error":{"code":"rate_limit_exceeded"}}', true);
+        const nonstickyPartialCalls = requests.length;
+        const nonstickyPartial = await create(
+          options({ path: "/root/lab-nonsticky-partial", type: nonstickyPartialType }),
+        );
+        await assert.rejects(
+          nonstickyPartial.prompt("nonsticky started 429"),
+          /rate_limit_exceeded/,
+        );
+        scripted = undefined;
+        assert.equal(
+          requests.length,
+          nonstickyPartialCalls + 1,
+          "nonsticky started error must never replay or demote",
+        );
+        next = answer("nonsticky partial stays at first rung");
+        await nonstickyPartial.prompt("after nonsticky 429");
+        assertModel("runtime-test/model/with/slashes");
+
+        modelFailureFallthrough = false;
+        modelSelection = "pick-first-scoped";
         restoreScope();
       },
     );

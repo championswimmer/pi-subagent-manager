@@ -216,11 +216,24 @@ Which model an agent gets when its session starts.
 - Switching modes doesn't change already-open sessions.
 - Legacy `scopedModelFiltering: true` → `pick-first-scoped`; `false` → `pick-first-available`.
 
-**Provider failover.** In either Pick First mode, an ordered `models` list is also a failover list. If a provider terminates its request directly with a recognized 4xx/5xx client/provider error before emitting `start`, the same normalized provider request is tried with the next eligible entry. Prompts, tools, queued mail, and completed stream content are never replayed, and a stream that has already started is never switched after partial output. Recognized failures include unavailable models, authentication, quota/rate-limit, and provider overload/server responses; arbitrary internal errors and context, input, tool-schema, moderation, safety, or policy failures do not trigger failover.
+### Labs: Model Failure Fallthrough
 
-Failover is sticky for that retained child transcript branch only. Once a replacement attempt starts, its preference position becomes a monotonic floor: later turns and restores start at that position or later, never at an earlier model, including after another replacement fails. Scope and credentials are rechecked immediately before each provider request, so drift can skip forward but cannot move above the floor. Siblings and the main session keep independent routing.
+**[Lab] Model Failure Fallthrough** (`modelFailureFallthrough`) is off by default. Turn it on to try alternate models after authentication or qualifying rate-limit or quota failures, and keep using the replacement until Pi reloads.
 
-Use Current and types without `models` have no failover list. Restoring a branch after changing/removing the model recorded in its failover marker fails clearly instead of silently climbing upward; restore the previous `models` configuration or start a new session.
+The ordered `models` list is the ladder, keyed by exact agent type plus exact list order. A floor is shared in memory by all spawns, steers, forks, restores, and branches of that type. Eligibility is rechecked at every attempt and on future routing:
+
+- **Pick First (available)** continues to the next available, credential-authorized model without imposing `/scoped-models` filtering.
+- **Pick First (scoped)** continues only to the next model that is also in the current scope (or any available model when scope is unrestricted).
+
+The floor is monotonic: a failure can move it down the ladder, never wrap or move upward. Concurrent stale failures cannot jump past a newer floor. Scope or credential drift may make the next eligible rung farther down the list, but never broadens a scoped policy. Explicit pins, **Use Current**, inherited types with no `models` list, and the main session do not gain a fallback ladder.
+
+Qualification is deliberately conservative and uses structured provider attribution. It includes confirmed 401 authentication failures, typed 403 access/model entitlement, durable quota/spend limits, and provider-specific structured payment/model-unavailable cases. Known transient or ambiguous 429s, 5xx/overload/timeouts, request-shape/context/tool errors, moderation, safety, and policy failures do not qualify. Unverified Copilot, Kimi, and xAI subscription wire codes are not guessed. Where supported, Codex `usage_limit_reached`/`spend_limit_reached` stream errors are recognized; an ambiguous Codex 429 alone is not.
+
+No failed prompt, partial output, cancelled request, tool result, or queued turn is replayed after generation has started. In that case a qualifying failure advances only **future** routing. Compaction and summary requests never acquire ladder replay, and provider-specific credentials/options from the failed provider are not forwarded to a different provider. Exhaustion leaves the final floor in place and produces the original failure rather than wrapping. This opt-in path does not read or write the legacy persisted branch marker; old markers cannot seed it, and enabling the setting cannot preserve a floor from history.
+
+State lasts until a real Pi `/reload` or process restart. Pi reuses it through `/tree`, `/agents` reload, and persisted `/new`, `/resume`, and `/fork` runtime replacements when their old and new session-file identities can be matched. In-memory session replacements do not expose a sound isolated file pair, so the state transfer is intentionally not guessed for them.
+
+**Provider failover with Lab Off.** Existing behavior is unchanged. In either Pick First mode, a recognized 4xx/5xx client/provider error before `start` uses the next eligible entry. That legacy path recognizes a broader set of provider/rate/overload errors and keeps a monotonic floor only on the retained transcript branch, persisted in a custom branch marker. It does not share that floor with siblings or branches. Restoring after changing/removing the marked model fails clearly. Use Current and types without `models` have no failover list.
 
 ## Tool Filtering (`toolFiltering`)
 

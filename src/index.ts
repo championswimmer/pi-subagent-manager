@@ -37,6 +37,12 @@ import type { ThreadActivity, ThreadEvent, ThreadView } from "./types.ts";
 import { COST_ENTRY, CostLedger } from "./orch/cost-ledger.ts";
 import { readRegistry, RegistryWriter } from "./orch/registry.ts";
 import { CostFooterController } from "./ui/cost-footer.ts";
+import {
+  ModelFailureFallthroughHandoff,
+  ModelFailureFallthroughState,
+} from "./orch/model-failure-fallthrough.ts";
+
+const modelFailureFallthroughHandoff = new ModelFailureFallthroughHandoff();
 
 const STARTUP_AGENTS_ENTRY = "pi-subagent:startup-agents:v1";
 const ROOT_MAILBOX_ENTRY = "pi-subagent:root-mailbox:v1";
@@ -64,6 +70,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
     return new Text(agentStartupList(startupAgents.agents, theme, startupAgents.icons), 0, 0);
   });
   const inheritedTools = createInheritedToolSource(pi);
+  let modelFailureFallthroughState = new ModelFailureFallthroughState();
   let store = new ConfigStore({
     cwd: process.cwd(),
     agentDir: getAgentDir(),
@@ -574,6 +581,8 @@ export default function piSubagent(pi: ExtensionAPI): void {
           shellPath: settings.shellPath,
         };
       },
+      () => limits.modelFailureFallthrough,
+      modelFailureFallthroughState,
     );
   let driverFactory = makeDriverFactory();
   const toolsFor = (path: string) =>
@@ -803,6 +812,14 @@ export default function piSubagent(pi: ExtensionAPI): void {
   pi.on("session_start", async (event, ctx) => {
     capabilityActive = true;
     startupAgents = undefined;
+    if (event.reason === "new" || event.reason === "resume" || event.reason === "fork") {
+      const restoredState = modelFailureFallthroughHandoff.take(
+        event.reason,
+        event.previousSessionFile,
+        ctx.sessionManager.getSessionFile(),
+      );
+      modelFailureFallthroughState = restoredState ?? new ModelFailureFallthroughState();
+    }
     await attachSession(ctx, true, event.reason !== "startup");
     if (limits.subagentMode !== "off") {
       await importAgents(ctx, true);
@@ -835,7 +852,14 @@ export default function piSubagent(pi: ExtensionAPI): void {
   pi.on("session_before_tree", stopWorkingThreads);
   pi.on("session_before_switch", stopWorkingThreads);
   pi.on("session_before_fork", stopWorkingThreads);
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", async (event) => {
+    if (event.reason === "new" || event.reason === "resume" || event.reason === "fork")
+      modelFailureFallthroughHandoff.offer(
+        event.reason,
+        context?.sessionManager.getSessionFile(),
+        event.targetSessionFile,
+        modelFailureFallthroughState,
+      );
     capabilityActive = false;
     cancelSummary();
     housekeeping.cancelAll();
