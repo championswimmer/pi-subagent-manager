@@ -114,10 +114,16 @@ test(
   { timeout: 15000 },
   async () => {
     const children = [deferred<AssistantMessage>(), deferred<AssistantMessage>()];
+    const activity: unknown[] = [];
     let rootCalls = 0;
     await withOfflineHarness(
       {
         agentFiles: { worker },
+        extensionFactories: [
+          (pi) => {
+            pi.events.on("pi-subagent-manager:activity", (event) => activity.push(event));
+          },
+        ],
         onRequest(request) {
           if (request.path) {
             const i = Number(request.path.at(-1));
@@ -138,6 +144,10 @@ test(
         const session = await open(SessionManager.create(cwd));
         try {
           await session.prompt("Delegate parallel work");
+          assert.deepEqual(
+            activity,
+            [0, 1, 2].map((outstandingAsync) => ({ outstandingAsync })),
+          );
           await waitFor(
             () => requests.filter((r) => r.path && r.pathCall === 2).length === 2,
             "both children waiting",
@@ -155,6 +165,10 @@ test(
             "combined summary settled",
           );
           assert.equal(requests.filter((r) => !r.path).length, 3);
+          assert.deepEqual(
+            activity,
+            [0, 1, 2, 1, 0].map((outstandingAsync) => ({ outstandingAsync })),
+          );
           assertLastVisible(session.sessionManager, "Root combined summary");
           assert.ok(messages(session.sessionManager, UPDATE).every((entry) => !entry.display));
           const summary = messages(session.sessionManager, SUMMARY)[0]!;
