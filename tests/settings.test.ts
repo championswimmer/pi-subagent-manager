@@ -86,6 +86,7 @@ const settings = (
   loaderStyle: "circle",
   subagentExtensions: "defaults",
   checklistIntegration: false,
+  modelFailureFallthrough: false,
   housekeepingEnabled: false,
   forkHistorySummaries: false,
   housekeepingModel: "",
@@ -127,6 +128,7 @@ test("missing files return a fresh copy of defaults without diagnostics", (t) =>
       loaderStyle: "circle",
       subagentExtensions: "defaults",
       checklistIntegration: false,
+      modelFailureFallthrough: false,
       housekeepingEnabled: false,
       forkHistorySummaries: false,
       housekeepingModel: "",
@@ -388,6 +390,7 @@ test("save writes canonical 0600 files, creates owned directories, and reloads w
     loaderStyle: "circle",
     subagentExtensions: "defaults",
     checklistIntegration: false,
+    modelFailureFallthrough: false,
     housekeepingEnabled: false,
     forkHistorySummaries: false,
     housekeepingModel: "",
@@ -1240,6 +1243,18 @@ test("checklistIntegration is an opt-in boolean validated on load and save", (t)
   assert.equal(invalid.settings.checklistIntegration, true);
   assert.match(invalid.diagnostics.join("\n"), /checklistIntegration must be a boolean/);
   rejects(() => save(f, "user", { ...DEFAULTS, checklistIntegration: 1 }), /must be a boolean/);
+});
+
+test("model failure fallthrough is an opt-in Lab boolean validated on load and save", (t) => {
+  const f = fixture(t);
+  assert.equal(load(f).settings.modelFailureFallthrough, false);
+  save(f, "user", { ...DEFAULTS, modelFailureFallthrough: true });
+  assert.equal(load(f).settings.modelFailureFallthrough, true);
+  writeJson(f.projectFile, { modelFailureFallthrough: "yes" });
+  const invalid = load(f);
+  assert.equal(invalid.settings.modelFailureFallthrough, true);
+  assert.match(invalid.diagnostics.join("\n"), /modelFailureFallthrough must be a boolean/);
+  rejects(() => save(f, "user", { ...DEFAULTS, modelFailureFallthrough: 1 }), /must be a boolean/);
 });
 
 test("housekeeping is an opt-in labs pair validated on load and save, persisting per scope", (t) => {

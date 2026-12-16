@@ -757,6 +757,12 @@ async function configureAgentsDialog(
             help: MODEL_SELECTION_HELP,
           },
           {
+            id: "modelFailureFallthrough",
+            label: "[Lab] Model Failure Fallthrough",
+            value: draft.modelFailureFallthrough ? "On" : "Off",
+            help: "Try alternate models after authentication or qualifying rate-limit or quota failures, and keep using the replacement until Pi reloads.\nUses each agent type's ordered models list. Pick First (scoped) never leaves the current scope; Pick First (available) may use any authorized available model on the ladder. Use Current and types without a models list are unchanged.\nNo request is replayed after generation starts, and transient, request, safety, moderation, or policy failures do not advance the floor. Off by default.",
+          },
+          {
             id: "widgetMode",
             label: "Status Widget",
             value: WIDGET_MODE_OPTIONS.find((mode) => mode.id === draft.widgetMode)!.label,
@@ -895,6 +901,8 @@ async function configureAgentsDialog(
         });
         if (MODEL_SELECTION_OPTIONS.some((option) => option.id === mode))
           draft.modelSelection = mode as ModelSelectionMode;
+      } else if (action === "modelFailureFallthrough") {
+        draft.modelFailureFallthrough = !draft.modelFailureFallthrough;
       } else if (action === "widgetMode") {
         const mode = await dialogMenu(ctx, "Status Widget", [...WIDGET_MODE_OPTIONS], {
           selectedId: draft.widgetMode,

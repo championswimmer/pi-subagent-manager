@@ -223,6 +223,16 @@ test("lab labels remain in the name column with saved dots between name and valu
     assert.ok(ids.indexOf(id) < ids.indexOf("housekeeping"), `${id} precedes lab settings`);
     assert.doesNotMatch(result.menus[0]!.rows.find((row) => row.id === id)!.label, /^\[lab\]/);
   }
+  const modelFallthrough = result.menus[0]!.rows.find(
+    (row) => row.id === "modelFailureFallthrough",
+  )!;
+  assert.equal(modelFallthrough.label, "[Lab] Model Failure Fallthrough");
+  assert.match(
+    modelFallthrough.help!,
+    /Try alternate models after authentication or qualifying rate-limit or quota failures/,
+  );
+  assert.match(modelFallthrough.help!, /until Pi reloads/);
+  assert.equal(modelFallthrough.value, "Off");
   for (const id of ["nerdFontIcons", "subagentExtensions", "checklistIntegration"]) {
     const row = result.menus[0]!.rows.find((row) => row.id === id)!;
     assert.match(row.label, /^\[lab\] /);
@@ -1553,6 +1563,16 @@ const UNAVAILABLE =
   (reason = "pi-checklist task meta is disabled") =>
   () =>
     ({ eligible: false, reason }) as ChecklistStatus;
+
+test("[Lab] Model Failure Fallthrough toggles and saves independently", async (t) => {
+  const enabled = await run(t, ["modelFailureFallthrough", "save"]);
+  assert.equal(enabled.loaded.settings.modelFailureFallthrough, true);
+  assert.equal(enabled.value(1, "modelFailureFallthrough"), "On");
+  const disabled = await run(t, ["modelFailureFallthrough", "save"], {
+    settings: { ...DEFAULT_MANAGER_SETTINGS, modelFailureFallthrough: true },
+  });
+  assert.equal(disabled.loaded.settings.modelFailureFallthrough, false);
+});
 
 test("[lab] Checklist integration row is always visible with requirements, muted when unavailable", async (t) => {
   for (const status of [undefined, UNAVAILABLE(), ELIGIBLE]) {

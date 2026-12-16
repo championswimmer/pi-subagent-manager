@@ -80,6 +80,8 @@ export interface ManagerSettings {
   loaderStyle: LoaderStyle;
   subagentExtensions: SubagentExtensionSelection;
   checklistIntegration: boolean;
+  /** [Lab] Keep qualifying model fallthrough replacements until Pi reloads. */
+  modelFailureFallthrough: boolean;
   /** [labs] One-line agent work summaries written by the housekeeping model. */
   housekeepingEnabled: boolean;
   /** [labs] Replace inherited fork transcripts with sampled housekeeping observations. */
@@ -109,6 +111,7 @@ export const DEFAULT_MANAGER_SETTINGS: ManagerSettings = {
   loaderStyle: "circle",
   subagentExtensions: "defaults",
   checklistIntegration: false,
+  modelFailureFallthrough: false,
   housekeepingEnabled: false,
   forkHistorySummaries: false,
   housekeepingModel: "",
@@ -134,6 +137,7 @@ const KEYS = [
   "loaderStyle",
   "subagentExtensions",
   "checklistIntegration",
+  "modelFailureFallthrough",
   "housekeepingEnabled",
   "forkHistorySummaries",
   "housekeepingModel",
@@ -227,6 +231,7 @@ function requirement(key: (typeof KEYS)[number]): string {
   if (
     key === "nerdFontIcons" ||
     key === "checklistIntegration" ||
+    key === "modelFailureFallthrough" ||
     key === "housekeepingEnabled" ||
     key === "forkHistorySummaries"
   )
@@ -277,6 +282,7 @@ function parseSettings(content: string): Partial<ManagerSettings> {
     if (
       key === "nerdFontIcons" ||
       key === "checklistIntegration" ||
+      key === "modelFailureFallthrough" ||
       key === "housekeepingEnabled" ||
       key === "forkHistorySummaries"
     ) {
