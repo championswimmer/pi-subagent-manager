@@ -495,6 +495,125 @@ test("completer issues one tool-less streamSimple call with the abort signal and
   );
 });
 
+test("completer recovers finalized Responses text when only the aggregate terminal event is missing", async () => {
+  const luna = model("openai-codex", "gpt-6-luna", "openai-codex-responses");
+  const missingTerminal = "OpenAI Responses stream ended before a terminal response event";
+  const { ctx } = fakeContext({
+    available: [luna],
+    stream: () => ({
+      result: async () =>
+        assistant({
+          stopReason: "error",
+          errorMessage: missingTerminal,
+          content: [
+            {
+              type: "thinking",
+              thinking: "summarize the activity",
+              thinkingSignature: '{"type":"reasoning","id":"rs_1"}',
+            },
+            {
+              type: "text",
+              text: "Reviewing the stream parser",
+              textSignature: '{"v":1,"id":"msg_1","phase":"final_answer"}',
+            },
+          ],
+        }),
+    }),
+  });
+
+  assert.equal(
+    await createHousekeepingCompleter(
+      () => ctx,
+      () => "openai-codex/gpt-6-luna",
+    )({ system: "", user: "" }, new AbortController().signal),
+    "Reviewing the stream parser",
+  );
+});
+
+test("completer does not recover partial Responses output or unrelated failures", async () => {
+  const missingTerminal = "OpenAI Responses stream ended before a terminal response event";
+  const cases = [
+    {
+      api: "openai-codex-responses",
+      response: assistant({
+        stopReason: "error",
+        errorMessage: missingTerminal,
+        content: [{ type: "text", text: "Reviewing a partial" }],
+      }),
+    },
+    {
+      api: "openai-codex-responses",
+      response: assistant({
+        stopReason: "error",
+        errorMessage: "Codex response failed: invalid_request",
+        content: [
+          {
+            type: "text",
+            text: "Looks complete",
+            textSignature: '{"v":1,"id":"msg_1"}',
+          },
+        ],
+      }),
+    },
+    {
+      api: "openai-completions",
+      response: assistant({
+        stopReason: "error",
+        errorMessage: missingTerminal,
+        content: [
+          {
+            type: "text",
+            text: "Looks complete",
+            textSignature: '{"v":1,"id":"msg_1"}',
+          },
+        ],
+      }),
+    },
+    {
+      api: "openai-codex-responses",
+      response: assistant({
+        stopReason: "aborted",
+        content: [
+          {
+            type: "text",
+            text: "Looks complete",
+            textSignature: '{"v":1,"id":"msg_1"}',
+          },
+        ],
+      }),
+    },
+    {
+      api: "openai-codex-responses",
+      response: assistant({
+        stopReason: "error",
+        errorMessage: missingTerminal,
+        content: [
+          {
+            type: "text",
+            text: "Looks complete",
+            textSignature: '{"v":1,"id":"msg_1"}',
+          },
+          { type: "toolCall", id: "call_1", name: "bash", arguments: {} },
+        ],
+      }),
+    },
+  ];
+
+  for (const { api, response } of cases) {
+    const selected = model("provider", "model", api);
+    const { ctx } = fakeContext({
+      available: [selected],
+      stream: () => ({ result: async () => response }),
+    });
+    await assert.rejects(
+      createHousekeepingCompleter(
+        () => ctx,
+        () => "provider/model",
+      )({ system: "", user: "" }, new AbortController().signal),
+    );
+  }
+});
+
 test("completer forwards the configured housekeeping thinking level", async () => {
   const mini = model("openai", "gpt-5-mini");
   const { ctx, calls } = fakeContext({
