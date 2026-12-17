@@ -108,6 +108,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
       () => context,
       () => limits.housekeepingModel,
       refreshCostFooter,
+      () => limits.housekeepingThinkingLevel,
     ),
     apply: (path, run, summary, activity) => {
       if (path !== "/root") return manager?.setSummary(path, run, summary, activity) ?? false;
@@ -131,7 +132,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
   let housekeepingKey = "";
   /** Settings changed: drop in-flight work and stale summaries so the new choice starts clean. */
   const syncHousekeeping = () => {
-    const key = `${limits.subagentMode === "off"}|${limits.housekeepingEnabled}|${limits.forkHistorySummaries}|${limits.housekeepingModel}`;
+    const key = `${limits.subagentMode === "off"}|${limits.housekeepingEnabled}|${limits.forkHistorySummaries}|${limits.housekeepingModel}|${limits.housekeepingThinkingLevel}`;
     if (key === housekeepingKey) return;
     housekeepingKey = key;
     housekeeping.cancelAll();

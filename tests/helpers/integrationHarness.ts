@@ -36,6 +36,7 @@ export type LoggedRequest = {
   system: string;
   messagesText: string;
   toolNames: string[];
+  reasoning: string | undefined;
 };
 export type OfflineHarness = {
   directory: string;
@@ -123,7 +124,7 @@ export async function withOfflineHarness(
           maxTokens: 1000,
         },
       ],
-      streamSimple(model, context) {
+      streamSimple(model, context, streamOptions) {
         const system = JSON.stringify(getCurrentSystemPrompt(context.messages));
         const pathKey =
           system.match(/Your thread path is (\/root(?:\/[A-Za-z0-9_-]+)*)\./)?.[1] ?? system;
@@ -138,6 +139,7 @@ export async function withOfflineHarness(
           system,
           messagesText: JSON.stringify(context.messages),
           toolNames: getCurrentTools(context.messages).map((tool) => tool.name),
+          reasoning: streamOptions?.reasoning,
         };
         byPath.set(pathKey, request.pathCall);
         requests.push(request);

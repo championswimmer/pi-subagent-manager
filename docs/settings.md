@@ -24,6 +24,7 @@ All keys are optional. Defaults:
   "checklistIntegration": false,
   "housekeepingEnabled": false,
   "housekeepingModel": "",
+  "housekeepingThinkingLevel": "low",
   "modelSelection": "pick-first-scoped",
   "toolFiltering": "all-except-blocked",
   "maxLevels": 3,
@@ -172,29 +173,31 @@ The scheduler retains pending notifications while the main agent is busy (includ
 
 **Automatic completion turns use additional tokens and context.**
 
-## [labs] Housekeeping model (`housekeepingEnabled`, `housekeepingModel`)
+## [labs] Housekeeping model (`housekeepingEnabled`, `housekeepingModel`, `housekeepingThinkingLevel`)
 
 Experimental, **off by default**. A small model of your choice writes a **one-line summary of what each running agent is doing right now**, shown in the fullscreen tree (`/agents tree`) in place of the raw tool-call line (for example `Running the auth unit tests` instead of `Tool: bash`) and in the full status widget in place of the task.
 
-Open **[labs] Housekeeping model** in `/agents settings` and set two things, then save with **Ctrl+S**:
+Open **[labs] Housekeeping model** in `/agents settings` and configure it, then save with **Ctrl+S**:
 
-| Key                   | Meaning                                                          |
-| --------------------- | ---------------------------------------------------------------- |
-| `housekeepingEnabled` | The opt-in toggle (`false` by default).                          |
-| `housekeepingModel`   | `provider/model-id` of the housekeeping model, or `""` for none. |
+| Key                         | Meaning                                                                                        |
+| --------------------------- | ---------------------------------------------------------------------------------------------- |
+| `housekeepingEnabled`       | The opt-in toggle (`false` by default).                                                        |
+| `housekeepingModel`         | `provider/model-id` of the housekeeping model, or `""` for none.                               |
+| `housekeepingThinkingLevel` | Reasoning effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`; default `low`. |
 
-Pick the model in the dialog's searchable picker. It lists **scoped models first** (the main session's `/scoped-models`), then **every other available model** (any model with working credentials). A small, fast, inexpensive model is usually enough. Turning **Summaries** Off keeps the chosen model for later; **No model** clears it. Both keys follow the normal Global / Current Project layering, and the dots show where each is saved.
+Pick the model in the dialog's searchable picker. It lists **scoped models first** (the main session's `/scoped-models`), then **every other available model** (any model with working credentials). A small, fast, inexpensive model is usually enough. Choose **Thinking level** separately. Turning **Summaries** Off keeps the chosen model and level for later; **No model** clears the model. All three keys follow the normal Global / Current Project layering, and the dots show where each is saved.
 
 **What it does**
 
 - After an agent's tool or text activity, the agent's task and its last few activity lines (tool names, a short single-line argument snippet such as a command or path, and assistant text) are sent to the housekeeping model, which replies with a single line of at most 80 characters.
 - A nonblank summary is shown only while the agent is **starting or running**. Without one, or after completion, failure, pause or stop, the tree shows the original status (or task if empty) and the full status widget shows the task as before. The minimal count-only widget and live agent view are unchanged. The original status stays available on the thread (`agent_status` returns both `status` and `summary`).
 - An explicit `agent_update` progress message or pause reason replaces the summary until fresh activity arrives.
+- The selected thinking level is passed to the provider as the Pi reasoning level for every housekeeping request.
 - Summaries are display-only and live-only: they are never written to the session registry, restored after a reload, or counted in cost totals.
 
 **Never worse than off.** If the feature is disabled, no model is selected, the model is unknown, lacks credentials, or the request fails, times out or returns nothing usable, agents show exactly the status they would show without the feature. The first failure after you change settings or switch sessions produces one warning; failed calls then back off and stop for that run after three consecutive failures. Subagent Mode **Off** also turns it off.
 
-**Throttling.** Each agent has at most one housekeeping call in flight and at most one every 10 seconds (activity during a call is coalesced into the next one, after a 1.5 s quiet period), with exponential backoff after failures. At most two calls run at once across all agents, each times out after 20 seconds, and a call is cancelled — and a late answer discarded — when the agent settles or restarts, the toggle or model changes, or the session changes.
+**Throttling.** Each agent has at most one housekeeping call in flight and at most one every 10 seconds (activity during a call is coalesced into the next one, after a 1.5 s quiet period), with exponential backoff after failures. At most two calls run at once across all agents, each times out after 20 seconds, and a call is cancelled — and a late answer discarded — when the agent settles or restarts, the toggle, model or thinking level changes, or the session changes.
 
 **Privacy and cost.** The housekeeping model sees each agent's task and recent activity text, including command and path snippets, so choose a provider you are comfortable sending that to. Calls use extra tokens at that model's price. Reported usage (including failed, cancelled, or discarded answers) is recorded in the main session as native `usage` entries, contributing to Pi's session totals and the **Total** cost display, but not the **Subagents** cost total. Extensions such as pi-stats display the actual response model as `provider/model (subagent-manager)`. These accounting entries contain no task, prompt, tool arguments, or summary text and do not enter the model's conversation context.
 

@@ -1,7 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { ThreadActivity } from "../types.ts";
+import type { ThinkingLevel, ThreadActivity } from "../types.ts";
 import { modelIdentity } from "../prefs/models.ts";
 import { captureHousekeepingUsageSession, reportHousekeepingUsage } from "./housekeeping-usage.ts";
 
@@ -307,8 +307,10 @@ export function createHousekeepingCompleter(
   getContext: () => ExtensionContext | undefined,
   getModelIdentity: () => string,
   onUsageRecorded?: (ctx: ExtensionContext) => void,
+  getThinkingLevel: () => ThinkingLevel = () => "low",
 ): HousekeepingOptions["complete"] {
   return async (request, signal) => {
+    const thinkingLevel = getThinkingLevel();
     const ctx = getContext();
     if (!ctx) throw new Error("No active Pi session");
     const identity = getModelIdentity();
@@ -329,7 +331,13 @@ export function createHousekeepingCompleter(
           ],
         },
         // sessionId drives provider routing headers (opencode-go rejects calls without x-opencode-session).
-        { signal, maxTokens: 96, cacheRetention: "none", sessionId: session?.sessionId },
+        {
+          signal,
+          maxTokens: 96,
+          reasoning: thinkingLevel === "off" ? undefined : thinkingLevel,
+          cacheRetention: "none",
+          sessionId: session?.sessionId,
+        },
       )
       .result();
     // Account reported usage before checking whether this answer is usable or still current.

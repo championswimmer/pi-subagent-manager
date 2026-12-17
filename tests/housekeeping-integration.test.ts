@@ -115,7 +115,11 @@ test(
   { timeout: 30000 },
   async () => {
     await scenario(
-      { housekeepingEnabled: true, housekeepingModel: "integration-test/offline-alt" },
+      {
+        housekeepingEnabled: true,
+        housekeepingModel: "integration-test/offline-alt",
+        housekeepingThinkingLevel: "high",
+      },
       () => ({ ...answer('"Reading the project notes."'), model: "offline-alt" }),
       async ({ status, hk, session, release }) => {
         await waitFor(async () => (await status()).summary !== undefined, "summary applied", 15000);
@@ -133,6 +137,7 @@ test(
           "uses the selected housekeeping model, not the agent's",
         );
         assert.deepEqual(hk()[0]!.toolNames, [], "tool-less request");
+        assert.equal(hk()[0]!.reasoning, "high", "uses the configured housekeeping thinking level");
         assert.match(hk()[0]!.messagesText, /Read the project notes/, "task is provided");
         assert.match(
           hk()[0]!.messagesText,

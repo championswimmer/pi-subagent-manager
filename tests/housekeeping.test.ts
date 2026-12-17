@@ -486,12 +486,33 @@ test("completer issues one tool-less streamSimple call with the abort signal and
   assert.equal(context.messages.length, 1);
   assert.deepEqual(context.messages[0].content, [{ type: "text", text: "USER" }]);
   assert.equal(options.signal, controller.signal);
+  assert.equal(options.reasoning, "low", "housekeeping uses the low default");
   assert.ok(options.maxTokens > 0 && options.maxTokens <= 200);
   assert.equal(
     options.sessionId,
     sessionManager.getSessionId(),
     "providers need it for routing headers",
   );
+});
+
+test("completer forwards the configured housekeeping thinking level", async () => {
+  const mini = model("openai", "gpt-5-mini");
+  const { ctx, calls } = fakeContext({
+    available: [mini],
+    stream: () => ({ result: async () => assistant({ content: [] }) }),
+  });
+  let level = "xhigh" as "off" | "xhigh";
+  const complete = createHousekeepingCompleter(
+    () => ctx,
+    () => "openai/gpt-5-mini",
+    undefined,
+    () => level,
+  );
+  await complete({ system: "", user: "" }, new AbortController().signal);
+  assert.equal((calls[0] as [unknown, unknown, { reasoning?: string }])[2].reasoning, "xhigh");
+  level = "off";
+  await complete({ system: "", user: "" }, new AbortController().signal);
+  assert.equal((calls[1] as [unknown, unknown, { reasoning?: string }])[2].reasoning, undefined);
 });
 
 test("completer rejects without a session, unavailable model, or provider error/abort", async () => {
