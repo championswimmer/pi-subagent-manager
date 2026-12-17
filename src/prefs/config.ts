@@ -80,6 +80,7 @@ const FIELDS = new Set([
   "color",
   "icon",
   "tools",
+  "allowedAgents",
 ]);
 const SUBAGENT_MANAGER_DIR = "subagent-manager";
 const AGENTS_DIR = "agents";
@@ -162,6 +163,24 @@ function toolNames(value: unknown, label: string): string[] {
   return [...value];
 }
 
+function allowedAgentNames(value: unknown): string[] {
+  if (value === "*") return ["*"];
+  if (!Array.isArray(value))
+    throw new Error("allowedAgents must be '*' or an array of exact agent type names");
+  const names = value.map((name, index) => {
+    if (typeof name !== "string" || (name !== "*" && !NAME.test(name)))
+      throw new Error(
+        `allowedAgents[${index}] must be '*' or a safe agent type name (letters, numbers, underscores or hyphens)`,
+      );
+    return name;
+  });
+  if (new Set(names).size !== names.length)
+    throw new Error("allowedAgents contains duplicate agent type names");
+  if (names.includes("*") && names.length !== 1)
+    throw new Error("allowedAgents wildcard '*' must be the only entry");
+  return [...names];
+}
+
 function toolPolicy(value: unknown): NonNullable<AgentType["tools"]> {
   const mapping = record(value, "tools");
   for (const key of Object.keys(mapping))
@@ -226,6 +245,8 @@ export function parseAgentType(content: string, filePath?: string): AgentType {
       result.icon = data.icon;
     }
     if (Object.hasOwn(data, "tools")) result.tools = toolPolicy(data.tools);
+    if (Object.hasOwn(data, "allowedAgents"))
+      result.allowedAgents = allowedAgentNames(data.allowedAgents);
     if (filePath !== undefined) result.filePath = filePath;
     return result;
   } catch (error) {
@@ -247,6 +268,7 @@ export function serializeAgentType(type: AgentType): string {
     data.modelSuggestions = modelSuggestionNames(type.modelSuggestions);
   for (const key of ["thinkingLevel", "color", "icon", "tools"] as const)
     if (type[key] !== undefined) data[key] = type[key];
+  if (type.allowedAgents !== undefined) data.allowedAgents = allowedAgentNames(type.allowedAgents);
   const content = `---\n${stringify(data)}---\n${type.systemPrompt}`;
   parseAgentType(content);
   return content;
@@ -271,6 +293,7 @@ interface AgentSettingsOverride {
   color?: string | null;
   icon?: string | null;
   tools?: { allow?: string[] | null; block?: string[] | null } | null;
+  allowedAgents?: string[] | null;
 }
 
 const AGENT_OVERRIDE_EXTENSIONS = [".yml", ".yaml"] as const;
@@ -368,6 +391,8 @@ export function parseAgentSettings(
       });
     if (Object.hasOwn(data, "tools"))
       result.tools = data.tools === null ? null : overrideToolPolicy(data.tools);
+    if (Object.hasOwn(data, "allowedAgents"))
+      result.allowedAgents = nullableField(data.allowedAgents, (value) => allowedAgentNames(value));
     return result;
   } catch (error) {
     throw new Error(`${label}: ${error instanceof Error ? error.message : String(error)}`);
@@ -389,6 +414,9 @@ export function serializeAgentSettings(override: AgentSettingsOverride): string 
       override.modelSuggestions === null ? null : modelSuggestionNames(override.modelSuggestions);
   for (const key of ["thinkingLevel", "color", "icon", "tools"] as const)
     if (override[key] !== undefined) data[key] = override[key];
+  if (override.allowedAgents !== undefined)
+    data.allowedAgents =
+      override.allowedAgents === null ? null : allowedAgentNames(override.allowedAgents);
   const content = `${stringify(data)}`;
   parseAgentSettings(content);
   return content;
@@ -413,7 +441,13 @@ export function mergeAgentSettings(base: AgentType, override: AgentSettingsOverr
     merged.models = [...models];
     delete merged.model;
   }
-  for (const key of ["modelSuggestions", "thinkingLevel", "color", "icon"] as const) {
+  for (const key of [
+    "modelSuggestions",
+    "thinkingLevel",
+    "color",
+    "icon",
+    "allowedAgents",
+  ] as const) {
     const value = override[key];
     if (value === undefined) continue;
     if (value === null) delete merged[key];
@@ -453,7 +487,13 @@ export function diffAgentSettings(base: AgentType, draft: AgentType): AgentSetti
     if (draftModels === undefined) override.models = null;
     else override.models = [...draftModels];
   }
-  for (const key of ["modelSuggestions", "thinkingLevel", "color", "icon"] as const) {
+  for (const key of [
+    "modelSuggestions",
+    "thinkingLevel",
+    "color",
+    "icon",
+    "allowedAgents",
+  ] as const) {
     const before = base[key];
     const after = draft[key];
     if (sameSetting(before, after)) continue;
@@ -489,6 +529,7 @@ function updateAgentSettings(
     "thinkingLevel",
     "color",
     "icon",
+    "allowedAgents",
   ] as const) {
     if (!Object.hasOwn(edits, key)) continue;
     if (desired[key] === undefined) delete result[key];

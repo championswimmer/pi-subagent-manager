@@ -15,7 +15,7 @@ const SUMMARY = "pi-subagent:final-recap";
 const MAILBOX = "pi-subagent:root-mailbox:v1";
 const WAKE = "pi-subagent:wake";
 const worker =
-  "---\nname: worker\ndescription: Execute work\ntools:\n  allow: [agent_update]\n---\nExecute your assigned task.\n";
+  "---\nname: worker\ndescription: Execute work\nallowedAgents: ['*']\ntools:\n  allow: [agent_update]\n---\nExecute your assigned task.\n";
 const answer = (text: string): AssistantMessage => ({
   role: "assistant",
   content: [{ type: "text", text }],

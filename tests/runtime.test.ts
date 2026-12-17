@@ -292,6 +292,7 @@ test("isolated real SDK driver without credentials", async (t) => {
         description: "Test",
         systemPrompt: "ONLY CHILD PROMPT",
         tools: { allow: [] },
+        allowedAgents: ["*"],
       },
       inherited: [answer("inherited answer")],
       tools: [],
@@ -1237,8 +1238,8 @@ test("isolated real SDK driver without credentials", async (t) => {
             assert.match(
               system,
               canSpawnChildren
-                ? /may spawn subagents of your own if useful/
-                : /cannot spawn any more subagents/,
+                ? /delegate parts of your assignment to any available agent type/
+                : /configured maximum agent depth and cannot spawn children/,
             );
             if (!canSpawnChildren) assert.doesNotMatch(system, /Name child paths/);
           }

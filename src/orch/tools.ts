@@ -41,7 +41,7 @@ export function agentTools(
   return [
     make(
       "agent_types",
-      "List agent names, descriptions, resolved models and thinking levels for new children of this caller. Reflects current configuration; call before choosing a type. Other parent paths may inherit different settings.",
+      "List only the configured agent types this caller is permitted to spawn, with descriptions, resolved models and thinking levels. Reflects current configuration; call before choosing a type. Other parent paths may have different permissions and inherited settings.",
       Type.Object({}),
       () => {
         const entries = getTypes().map((type) => {

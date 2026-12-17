@@ -192,7 +192,8 @@ test(
       {
         managerSettings: { toolFiltering: "all" },
         agentFiles: {
-          worker: "---\nname: worker\ndescription: Detached tool inheritance\n---\nTest tools.\n",
+          worker:
+            "---\nname: worker\ndescription: Detached tool inheritance\nallowedAgents: ['*']\n---\nTest tools.\n",
         },
         extensionFactories: [
           createCodemodeExtension(),

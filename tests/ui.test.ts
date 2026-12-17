@@ -498,6 +498,7 @@ const EDIT_FIELD_ACTIONS = new Set([
   "models",
   "modelSuggestions",
   "thinkingLevel",
+  "allowedAgents",
   "tools.allow",
   "tools.block",
   "color",
@@ -1049,6 +1050,7 @@ function fieldLabels(fields: {
   description: string;
   models?: string;
   thinkingLevel?: string;
+  allowedAgents?: string;
   allow?: string;
   block?: string;
   color?: string;
@@ -1060,6 +1062,7 @@ function fieldLabels(fields: {
     `models: ${fields.models ?? INHERIT}`,
     "modelSuggestions: None",
     `thinkingLevel: ${fields.thinkingLevel ?? INHERIT}`,
+    `allowedAgents: ${fields.allowedAgents ?? "None"}`,
     `tools.allow: ${fields.allow ?? UNSET}`,
     `tools.block: ${fields.block ?? UNSET}`,
     `color: ${fields.color ?? INHERIT}`,
@@ -1094,6 +1097,7 @@ test("edit menu shows current values, ordered models, legacy scalars, and tool p
       description: hostile,
       models: ["openai/gpt-4.1", "anthropic/claude-3.7-sonnet"],
       thinkingLevel: "high",
+      allowedAgents: ["coder"],
       color: "success",
       tools: { allow: ["bash", "read"], block: ["edit"] },
     });
@@ -1119,6 +1123,7 @@ test("edit menu shows current values, ordered models, legacy scalars, and tool p
         description: sanitizeText(hostile),
         models: "openai/gpt-4.1, anthropic/claude-3.7-sonnet",
         thinkingLevel: "high",
+        allowedAgents: "coder",
         allow: "bash, read",
         block: "edit",
         color: "success",
