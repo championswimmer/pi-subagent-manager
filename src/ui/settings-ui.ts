@@ -8,6 +8,7 @@ import {
   type DiscoveredSubagentExtension,
 } from "../orch/extensions.ts";
 import type { ConfigStore } from "../prefs/config.ts";
+import { THINKING_LEVELS, type ThinkingLevel } from "../types.ts";
 import {
   canOpenDialog,
   dialogInput,
@@ -553,7 +554,8 @@ async function configureFooterDisplay(
 
 function housekeepingValue(draft: ManagerSettings): string {
   if (!draft.housekeepingEnabled) return "Off";
-  return draft.housekeepingModel ? `On · ${draft.housekeepingModel}` : "On · no model selected";
+  const model = draft.housekeepingModel || "no model selected";
+  return `On · ${model} · ${draft.housekeepingThinkingLevel}`;
 }
 
 const HOUSEKEEPING_HELP =
@@ -586,6 +588,12 @@ async function configureHousekeeping(
             help: "Pick any available model; scoped models are listed first. A small, fast, inexpensive model is usually enough.\nIf the model later becomes unavailable (no credentials, removed), summaries stay inactive and normal status shows.",
           },
           {
+            id: "thinkingLevel",
+            label: "Thinking level",
+            value: draft.housekeepingThinkingLevel,
+            help: "Reasoning effort requested from the housekeeping model. Low is the default; choose Off to disable reasoning or a higher level for more capable summaries. Providers ignore unsupported levels or apply their documented model-specific mapping.",
+          },
+          {
             id: "back",
             label: "Back",
             help: "Return to settings. Save and apply there to commit these changes.",
@@ -593,10 +601,11 @@ async function configureHousekeeping(
         ] as DialogRow[]
       ).map((row) => {
         const key = (
-          { enabled: "housekeepingEnabled", model: "housekeepingModel" } as Record<
-            string,
-            keyof ManagerSettings
-          >
+          {
+            enabled: "housekeepingEnabled",
+            model: "housekeepingModel",
+            thinkingLevel: "housekeepingThinkingLevel",
+          } as Record<string, keyof ManagerSettings>
         )[row.id];
         return key ? withProvenance(row, [key], layers) : row;
       }),
@@ -612,6 +621,15 @@ async function configureHousekeeping(
     else if (action === "model") {
       const picked = await pickHousekeepingModel(ctx, draft.housekeepingModel);
       if (picked !== HOUSEKEEPING_PICKER_CANCEL) draft.housekeepingModel = picked;
+    } else if (action === "thinkingLevel") {
+      const level = await dialogMenu(
+        ctx,
+        "Housekeeping thinking level",
+        THINKING_LEVELS.map((id) => ({ id, label: id })),
+        { selectedId: draft.housekeepingThinkingLevel },
+      );
+      if (THINKING_LEVELS.includes(level as ThinkingLevel))
+        draft.housekeepingThinkingLevel = level as ThinkingLevel;
     }
   }
 }
@@ -845,7 +863,11 @@ async function configureAgentsDialog(
           row.id === "costDisplay"
             ? (["costDisplay", "costValue", "costIcon"] as (keyof ManagerSettings)[])
             : row.id === "housekeeping"
-              ? (["housekeepingEnabled", "housekeepingModel"] as (keyof ManagerSettings)[])
+              ? ([
+                  "housekeepingEnabled",
+                  "housekeepingModel",
+                  "housekeepingThinkingLevel",
+                ] as (keyof ManagerSettings)[])
               : row.id in DEFAULT_MANAGER_SETTINGS
                 ? [row.id as keyof ManagerSettings]
                 : [];

@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
+import { THINKING_LEVELS, type ThinkingLevel } from "../types.ts";
 
 export const SUBAGENT_MODES = ["off", "opportunistic", "orchestration"] as const;
 export type SubagentMode = (typeof SUBAGENT_MODES)[number];
@@ -88,6 +89,8 @@ export interface ManagerSettings {
   forkHistorySummaries: boolean;
   /** `provider/model-id` of the housekeeping model; empty means none selected. */
   housekeepingModel: string;
+  /** Reasoning effort requested from the housekeeping model. */
+  housekeepingThinkingLevel: ThinkingLevel;
   maxLevels: number;
   maxConcurrent: number;
   maxThreads: number;
@@ -115,6 +118,7 @@ export const DEFAULT_MANAGER_SETTINGS: ManagerSettings = {
   housekeepingEnabled: false,
   forkHistorySummaries: false,
   housekeepingModel: "",
+  housekeepingThinkingLevel: "low",
 };
 
 /** Same `provider/model-id` shape as agent model preferences. */
@@ -141,6 +145,7 @@ const KEYS = [
   "housekeepingEnabled",
   "forkHistorySummaries",
   "housekeepingModel",
+  "housekeepingThinkingLevel",
   "threadLimitPolicy",
 ] as const;
 const MAX_LEVELS = 32;
@@ -237,6 +242,8 @@ function requirement(key: (typeof KEYS)[number]): string {
   )
     return `${key} must be a boolean`;
   if (key === "housekeepingModel") return "housekeepingModel must be empty or provider/model-id";
+  if (key === "housekeepingThinkingLevel")
+    return `housekeepingThinkingLevel must be one of: ${THINKING_LEVELS.join(", ")}`;
   if (key === "subagentMode") return "subagentMode must be off, opportunistic or orchestration";
   if (key === "widgetMode") return "widgetMode must be full or minimal";
   if (key === "threadLimitPolicy") return "threadLimitPolicy must be reap or rotate";
@@ -297,6 +304,11 @@ function parseSettings(content: string): Partial<ManagerSettings> {
     if (key === "housekeepingModel") {
       if (!isHousekeepingModel(value)) throw new Error(requirement(key));
       layer.housekeepingModel = value;
+      continue;
+    }
+    if (key === "housekeepingThinkingLevel") {
+      if (!THINKING_LEVELS.includes(value as ThinkingLevel)) throw new Error(requirement(key));
+      layer.housekeepingThinkingLevel = value as ThinkingLevel;
       continue;
     }
     if (key === "subagentMode") {

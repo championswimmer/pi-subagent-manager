@@ -90,6 +90,7 @@ const settings = (
   housekeepingEnabled: false,
   forkHistorySummaries: false,
   housekeepingModel: "",
+  housekeepingThinkingLevel: "low",
   threadLimitPolicy: "reap",
 });
 
@@ -132,6 +133,7 @@ test("missing files return a fresh copy of defaults without diagnostics", (t) =>
       housekeepingEnabled: false,
       forkHistorySummaries: false,
       housekeepingModel: "",
+      housekeepingThinkingLevel: "low",
     },
     diagnostics: [],
   });
@@ -394,6 +396,7 @@ test("save writes canonical 0600 files, creates owned directories, and reloads w
     housekeepingEnabled: false,
     forkHistorySummaries: false,
     housekeepingModel: "",
+    housekeepingThinkingLevel: "low",
     subagentMode: "opportunistic",
     toolFiltering: DEFAULTS.toolFiltering,
     modelSelection: "pick-first-scoped",
@@ -1262,17 +1265,24 @@ test("housekeeping is an opt-in labs pair validated on load and save, persisting
   const defaults = load(f).settings;
   assert.equal(defaults.housekeepingEnabled, false);
   assert.equal(defaults.housekeepingModel, "");
+  assert.equal(defaults.housekeepingThinkingLevel, "low");
   save(f, "user", {
     ...DEFAULTS,
     housekeepingEnabled: true,
     housekeepingModel: "anthropic/claude-haiku-5-5",
+    housekeepingThinkingLevel: "high",
   });
   const saved = load(f).settings;
   assert.equal(saved.housekeepingEnabled, true);
   assert.equal(saved.housekeepingModel, "anthropic/claude-haiku-5-5");
-  writeJson(f.projectFile, { housekeepingModel: "openai/gpt-5-mini" });
+  assert.equal(saved.housekeepingThinkingLevel, "high");
+  writeJson(f.projectFile, {
+    housekeepingModel: "openai/gpt-5-mini",
+    housekeepingThinkingLevel: "minimal",
+  });
   const layered = load(f);
   assert.equal(layered.settings.housekeepingModel, "openai/gpt-5-mini");
+  assert.equal(layered.settings.housekeepingThinkingLevel, "minimal");
   assert.equal(layered.settings.housekeepingEnabled, true, "unset project key inherits global");
   assert.equal(
     load(f, false).settings.housekeepingModel,
@@ -1297,6 +1307,15 @@ test("housekeeping is an opt-in labs pair validated on load and save, persisting
   writeJson(f.projectFile, { housekeepingEnabled: "yes" });
   assert.match(load(f).diagnostics.join("\n"), /housekeepingEnabled must be a boolean/);
   rejects(() => save(f, "user", { ...DEFAULTS, housekeepingEnabled: 1 }), /must be a boolean/);
+  writeJson(f.projectFile, { housekeepingThinkingLevel: "turbo" });
+  assert.match(
+    load(f).diagnostics.join("\n"),
+    /housekeepingThinkingLevel must be one of: off, minimal, low, medium, high, xhigh, max/,
+  );
+  rejects(
+    () => save(f, "user", { ...DEFAULTS, housekeepingThinkingLevel: "turbo" }),
+    /housekeepingThinkingLevel must be one of/,
+  );
 });
 
 test("extension selections round-trip, override layers and compare structurally", (t) => {
