@@ -373,20 +373,20 @@ test("prompt gating: guidance only when opt-in AND eligible, never in off mode",
   );
 });
 
-test("guidance text: root orchestration must use the checklist, opportunistic is optional, both tag meta.agent", () => {
+test("guidance text: root orchestration must use the checklist, opportunistic is optional, both tag meta.agent and meta.plan", () => {
+  const samplePattern = /meta: \{ agent: "\/root\/task-slug", plan: "plans\/task-slug\.md" \}/;
+  const planPattern =
+    /For tasks needing an expanded plan, set meta\.plan to the path of one local \.txt or \.md file; the assigned agent can read it if needed\./;
   const orchestration = checklistGuidance("orchestration");
   assert.match(orchestration, /MUST use checklist_create, checklist_read and checklist_update/);
-  assert.match(orchestration, /meta: \{ agent: "\/root\/task-slug" \}/);
+  assert.match(orchestration, samplePattern);
   assert.match(orchestration, /at most 10 keys, keys ≤40 characters, strings ≤200 characters/);
-  assert.match(
-    orchestration,
-    /For tasks needing an expanded plan, set meta\.plan to the path of one local \.txt or \.md file; the assigned agent can read it if needed\./,
-  );
+  assert.match(orchestration, planPattern);
   const opportunistic = checklistGuidance("opportunistic");
-  assert.doesNotMatch(opportunistic, /meta\.plan/);
   assert.doesNotMatch(opportunistic, /MUST/);
   assert.match(opportunistic, /optional in opportunistic mode/);
-  assert.match(opportunistic, /meta\.agent|agent: "\/root\/task-slug"/);
+  assert.match(opportunistic, samplePattern);
+  assert.match(opportunistic, planPattern);
   const base = subagentPrompt({ ...DEFAULT_MANAGER_SETTINGS, subagentMode: "orchestration" })!;
   const full = subagentPrompt(
     { ...DEFAULT_MANAGER_SETTINGS, subagentMode: "orchestration", checklistIntegration: true },
@@ -394,7 +394,10 @@ test("guidance text: root orchestration must use the checklist, opportunistic is
   )!;
   assert.ok(full.startsWith(base), "existing prompt is preserved verbatim; guidance is appended");
   assert.ok(
-    Object.keys({ agent: "/root/research-checklist-integration" }).every((key) => key.length <= 40),
+    Object.keys({
+      agent: "/root/research-checklist-integration",
+      plan: "plans/task-slug.md",
+    }).every((key) => key.length <= 40),
   );
 });
 

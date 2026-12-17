@@ -1583,6 +1583,7 @@ test("[lab] Checklist integration row is always visible with requirements, muted
     assert.match(row.help!, /pi-checklist ≥3\.0\.0/);
     assert.match(row.help!, /\/checklist settings meta/);
     assert.match(row.help!, /meta\.agent/);
+    assert.match(row.help!, /meta\.plan/);
     assert.match(row.help!, /Off by default/);
     if (status === ELIGIBLE) {
       assert.equal(row.value, "Off");
