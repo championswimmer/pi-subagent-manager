@@ -77,6 +77,13 @@ export default function piSubagent(pi: ExtensionAPI): void {
     includeProject: false,
   });
   let manager: ThreadManager | undefined;
+  let lastAsyncCount: number | undefined;
+  const publishActivity = () => {
+    const outstandingAsync = manager?.outstandingAsync() ?? 0;
+    if (outstandingAsync === lastAsyncCount) return;
+    lastAsyncCount = outstandingAsync;
+    pi.events.emit("pi-subagent-manager:activity", { outstandingAsync });
+  };
   let costLedger = new CostLedger();
   const costFooter = new CostFooterController(
     pi,
@@ -773,6 +780,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
       },
       onEvent: (event) => {
         if (token !== generation) return;
+        if (event.kind === "change") publishActivity();
         // Settled agents and explicit progress reports (which replace the summary) cancel pending
         // housekeeping so an older request cannot reapply stale text; fresh activity reschedules.
         if (
@@ -791,6 +799,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
       },
     });
     manager = instance;
+    lastAsyncCount = undefined;
     if (installEditor) installNavigationEditor(ctx, seedHistory);
     try {
       const saved = readRegistry(ctx.sessionManager.getBranch());
@@ -802,6 +811,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
       if (limits.subagentMode !== "off")
         ctx.ui.notify(`Could not restore subagent registry: ${String(error)}`, "error");
     }
+    publishActivity();
     // Recover a persisted settlement whose ledger append was interrupted, including runs paused on reload.
     for (const saved of instance.saved()) rollupCost({ ...saved.view, updatedAt: Date.now() });
     restoreRootMailbox(ctx);
@@ -873,6 +883,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
     persist();
     if (context?.hasUI) context.ui.setWidget("pi-subagent", undefined);
     manager = undefined;
+    publishActivity();
     context = undefined;
   });
   const agentSubcommands = ["tree", "settings", "types", "import", "reload", "reap"] as const;

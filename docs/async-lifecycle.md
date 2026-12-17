@@ -6,6 +6,12 @@ With [automatic completion recaps](settings.md#automatic-completion-recaps), com
 
 The scheduler knows whether a batch is ready—not whether the user's task is finished. Both kinds of trigger tell the main agent to collect results and continue unfinished work, or give a final recap if the overall task is complete.
 
+## Observing detached work
+
+Extensions can subscribe to `pi-subagent-manager:activity` on `pi.events`. The payload is `{ outstandingAsync: number }`, the current number of detached agents starting or running across the session, including nested agents. This is the same count used for completion batches.
+
+The manager publishes a snapshot on session start and tree changes, even when the count is zero. It then publishes only when the count changes, including a return to zero on shutdown if work was outstanding. A report-only timeout leaves the count unchanged.
+
 ## Delivery and scheduling flow
 
 Root-directed events are persisted before delivery. When main is idle, their notifications enter model context without triggering a turn or appearing as the final visible chat message. A single scheduler then chooses a completion/continuation trigger or an ordinary wake.

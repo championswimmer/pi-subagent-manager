@@ -320,6 +320,16 @@ test("subcommand completions are fuzzy and unknown subcommands report usage", as
   });
 });
 
+test("activity publishes a fresh snapshot on every tree change", async () => {
+  await withCommands(async ({ ctx, hooks, events }) => {
+    const activity: unknown[] = [];
+    events.on("pi-subagent-manager:activity", (event) => activity.push(event));
+    await hooks.get("session_tree")!({}, ctx);
+    await hooks.get("session_tree")!({}, ctx);
+    assert.deepEqual(activity, [{ outstandingAsync: 0 }, { outstandingAsync: 0 }]);
+  });
+});
+
 test("thread limit eviction shows one info notice in the UI", async () => {
   await withCommands(async ({ command, ctx, hooks, cwd, notifications }) => {
     writeFileSync(
