@@ -1,3 +1,7 @@
+## [1.23.0]
+
+- [#125](https://github.com/championswimmer/pi-subagent-manager/pull/125) feat: add depth-aware agent delegation policies
+
 ## [1.22.0]
 
 - [#124](https://github.com/championswimmer/pi-subagent-manager/pull/124) feat: add configurable housekeeping thinking level
