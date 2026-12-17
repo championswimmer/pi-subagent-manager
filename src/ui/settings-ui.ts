@@ -677,7 +677,7 @@ export async function configureAgents(
 
 /** Always shown; "disabled" (muted, guarded) unless pi-checklist prerequisites currently hold. */
 function checklistRow(enabled: boolean, status: ChecklistStatus): DialogRow {
-  const requirements = `${CHECKLIST_REQUIREMENTS}\nWhen On and eligible, adds prompt guidance to tag which agent works on each checklist task via meta.agent; in Orchestration mode /root must use the checklist. Off by default.`;
+  const requirements = `${CHECKLIST_REQUIREMENTS}\nWhen On and eligible, adds prompt guidance to tag tasks via meta.agent (and optional meta.plan markdown file path); in Orchestration mode /root must use the checklist. Off by default.`;
   if (status.eligible)
     return {
       id: "checklistIntegration",

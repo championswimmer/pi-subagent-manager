@@ -219,17 +219,13 @@ export function checklistStatus(
 /** Prompt addendum, only when the Labs opt-in AND checklist eligibility both hold. */
 export function checklistGuidance(mode: "opportunistic" | "orchestration"): string {
   const tagging =
-    'Task meta is enabled in pi-checklist: tag which agent works on each task with a flat meta object, e.g. meta: { agent: "/root/task-slug" } using the agent\'s thread path. Meta values are strings, numbers or booleans (at most 10 keys, keys ≤40 characters, strings ≤200 characters); updates merge keys and null removes a key. Set or update meta.agent when you assign, reassign or finish delegated work.';
+    'Task meta is enabled in pi-checklist: tag which agent works on each task with a flat meta object, e.g. meta: { agent: "/root/task-slug", plan: "plans/task-slug.md" } using the agent\'s thread path (and optionally a local markdown plan file). Meta values are strings, numbers or booleans (at most 10 keys, keys ≤40 characters, strings ≤200 characters); updates merge keys and null removes a key. Set or update meta.agent when you assign, reassign or finish delegated work.';
   return [
     "## pi-checklist integration",
     mode === "orchestration"
       ? "As /root in orchestration mode you MUST use checklist_create, checklist_read and checklist_update to plan, track and report orchestration work: create a task for every delegated unit and keep statuses current."
       : "When you track work with checklist_create, checklist_read or checklist_update, you may also label delegated tasks by agent. Using the checklist is optional in opportunistic mode.",
     tagging,
-    ...(mode === "orchestration"
-      ? [
-          "For tasks needing an expanded plan, set meta.plan to the path of one local .txt or .md file; the assigned agent can read it if needed.",
-        ]
-      : []),
+    "For tasks needing an expanded plan, set meta.plan to the path of one local .txt or .md file; the assigned agent can read it if needed.",
   ].join("\n");
 }
