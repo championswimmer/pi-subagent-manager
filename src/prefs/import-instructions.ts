@@ -43,6 +43,9 @@ edit. Only these frontmatter keys are accepted:
 - tools: optional mapping with allow and/or block, each a YAML array of UNIQUE exact tool
   names. Block wins. Omitted allow permits ALL supported child tools; allow: [] permits NONE.
   Unknown tools fail at runtime; no patterns, CSV strings, mcp: or ext: selectors are accepted.
+- allowedAgents: optional '*' (or ['*']) to permit every configured child type, or a YAML
+  array of UNIQUE exact type names. Omitted or [] permits no child types. This policy applies
+  in addition to delegation tools, depth, and shared limits. Do not invent target types.
 The body is systemPrompt; do NOT put systemPrompt, source, filePath or migration notes in YAML.
 Unknown frontmatter fields are errors. Save as <safe-name>.md directly in the destination,
 never a nested directory, path traversal or symlink. Check existing names/files before writing.

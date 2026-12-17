@@ -44,7 +44,7 @@ Child progress and completion notifications are retained in the main agent's con
 
 - Launch **all independent siblings with `wait: false`, then wait**. Spawning one foreground child and waiting before the next is sequential.
 - Nesting works the same way: `/root` launches `team-a` and `team-b`; each launches its own workers.
-- Only `architect` delegates among bundled types. A custom coordinator needs `agent_spawn` and `agent_wait` in `tools.allow`.
+- Bundled delegation is explicit: architect → coder/reviewer/researcher/writer, coder → tasker, and writer → researcher. Researcher, reviewer, and tasker cannot delegate. A custom coordinator needs `agent_spawn` and `agent_wait` in `tools.allow` plus `allowedAgents`.
 - Limits are shared across the tree — see [settings](settings.md#max-levels-maxlevels).
 
 ## Commands

@@ -6,14 +6,14 @@ The original model shortlist was audited **October 4, 2026 local time (October 3
 
 ## Role routing
 
-| Role         | Work and boundaries                                                                                                                                  | Thinking |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| `architect`  | Design, ambiguity, tradeoffs, verifiable plans, and explicitly authorized coordination. Not an implementation mandate or an unlimited research job.  | `high`   |
-| `coder`      | Complex or sustained implementation, refactoring, debugging, and frontend UI through a checked patch.                                                | `high`   |
-| `researcher` | Source-backed local/remote codebase, library/API, and internet research; verification and synthesis. No implementation edits or delegation.          | `medium` |
-| `reviewer`   | Scoped, non-mutating correctness/security review with demonstrable defects and minimal local repair suggestions. No implementation or comment quota. | `high`   |
-| `tasker`     | Bounded coding, scripts, SQL/database queries, git housekeeping, diagnostics, and lookups. Escalate complex or sustained implementation.             | `low`    |
-| `writer`     | Original or revised prose for a stated audience and voice, using supplied/local evidence. No invented facts or live evidence gathering.              | `medium` |
+| Role         | Work and boundaries                                                                                                                                                    | Thinking |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `architect`  | Design, ambiguity, tradeoffs, verifiable plans, and explicitly authorized coordination. Not an implementation mandate or an unlimited research job.                    | `high`   |
+| `coder`      | Complex or sustained implementation, refactoring, debugging, and frontend UI through a checked patch.                                                                  | `high`   |
+| `researcher` | Source-backed local/remote codebase, library/API, and internet research; verification and synthesis. No implementation edits or delegation.                            | `medium` |
+| `reviewer`   | Scoped, non-mutating correctness/security review with demonstrable defects and minimal local repair suggestions. No implementation or comment quota.                   | `high`   |
+| `tasker`     | Primary: Git housekeeping, SQL scripts/queries, small scripts, scoped cleanup, diagnostics, and lookups. Secondary: small bounded coding tasks; escalate complex work. | `low`    |
+| `writer`     | Original or revised prose for a stated audience and voice, using supplied/local evidence. No invented facts or live evidence gathering.                                | `medium` |
 
 Use tasker for one symbol or a few facts already in the repository; use researcher for tracing behavior across a codebase, versioned API evidence, outside sources, or contradictory claims. Researcher gathers what is true; architect decides what to build. Writer turns verified material into prose.
 
@@ -81,7 +81,7 @@ The handback gives the answer first, inline evidence, code paths/commit-pinned c
 
 ## Tool and authorization boundaries
 
-With the **Allowed (except blocked)** Tool Filtering mode, only architect has descendant delegation controls, and even architect coordinates or executes only when the assignment authorizes it. Other roles can report progress or pause without starting children. Researcher/reviewer have no `edit`/`write` tools; researcher may write only a caller-authorized evidence artifact via shell. Writer has no bash retrieval route.
+Bundled `allowedAgents` permissions are architect → coder/reviewer/researcher/writer, coder → tasker, and writer → researcher; researcher, reviewer, and tasker may not start children. With the **Allowed (except blocked)** Tool Filtering mode, these delegating roles also receive the descendant controls. Tool Filtering may widen the available tools, but it cannot widen the separate `allowedAgents` policy. Researcher/reviewer have no `edit`/`write` tools; researcher may write only a caller-authorized evidence artifact via shell. Writer has no bash retrieval route.
 
 The manager's **Tool Filtering** setting can override these YAML tool boundaries: **All except blocked** (the default) ignores allow lists, while **All** ignores both allow and block lists. Tool sets are selected when sessions initialize; already-open sessions retain their tools. These modes do not change the role prompts or authorization requirements.
 

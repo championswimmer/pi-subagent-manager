@@ -20,6 +20,7 @@ import { immutableTranscriptValue } from "./transcript.ts";
 import { canonicalPath, inheritContext, isDescendant, parentPath } from "./paths.ts";
 import { DEFAULT_MANAGER_SETTINGS, type ManagerSettings } from "../prefs/settings.ts";
 import { HISTORY_CAPSULE_ENTRY, historyMessage, type HistoryCapsule } from "./history.ts";
+import { agentTypeAllowed, allowedAgentTypes } from "./delegation.ts";
 
 interface Record {
   view: ThreadView;
@@ -219,6 +220,15 @@ export class ThreadManager {
       stop: (path, wakeParent) => this.stop(caller, path, wakeParent),
     };
   }
+  /** Discovery is filtered using the same frozen caller definition as spawn authorization. */
+  allowedTypes(caller: string, configured: AgentType[]): AgentType[] {
+    caller = canonicalPath(caller);
+    if (caller === "/root") return structuredClone(configured);
+    return allowedAgentTypes(this.record(caller).definition, configured).map((type) =>
+      structuredClone(type),
+    );
+  }
+
   get(path: string, caller = "/root"): ThreadView {
     path = canonicalPath(path, caller);
     this.assertAccess(caller, path, true);
@@ -374,6 +384,10 @@ export class ThreadManager {
         : level > maxLevels
     )
       throw new Error("Agent depth limit reached");
+    if (caller !== "/root" && !agentTypeAllowed(this.record(caller).definition, args.type)) {
+      const callerType = this.record(caller).definition.name;
+      throw new Error(`Agent type ${callerType} is not allowed to spawn child type ${args.type}`);
+    }
     const maxThreads = this.options.maxThreads ?? DEFAULT_MANAGER_SETTINGS.maxThreads;
     const evictions =
       this.records.size >= maxThreads

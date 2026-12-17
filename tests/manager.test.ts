@@ -23,7 +23,12 @@ const user = (text: string): AgentMessage => ({
 });
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const workerType: AgentType = { name: "worker", description: "test", systemPrompt: "child prompt" };
+const workerType: AgentType = {
+  name: "worker",
+  description: "test",
+  systemPrompt: "child prompt",
+  allowedAgents: ["*"],
+};
 
 test("pruner metadata follows the lexical snapshot and is isolated across descendants", async () => {
   const rootEntries = [
@@ -178,8 +183,157 @@ test("driver delegation capability follows depth for nested and independent root
       await manager.spawn(rootPath, { path: childPath, type: "worker", task: "work", wait: false });
       await tick();
       assert.equal(drivers.get(childPath)!.options.canSpawnChildren, false);
+      await assert.rejects(
+        manager.spawn(childPath, {
+          path: `${childPath}/grandchild`,
+          type: "worker",
+          task: "work",
+          wait: false,
+        }),
+        /Agent depth limit reached/,
+      );
     } finally {
       await manager.shutdown();
+    }
+  }
+});
+
+test("caller definition policy controls discovery and every relative, absolute and independent-root spawn", async (t) => {
+  const definitions = new Map<string, AgentType>([
+    ["coordinator", { ...workerType, name: "coordinator", allowedAgents: ["tasker"] }],
+    ["tasker", { ...workerType, name: "tasker", allowedAgents: [] }],
+    ["reviewer", { ...workerType, name: "reviewer", allowedAgents: undefined }],
+  ]);
+  const { manager } = fixture({
+    maxLevels: 3,
+    getType: (name) => {
+      const type = definitions.get(name);
+      if (!type) throw new Error(`Unknown ${name}`);
+      return structuredClone(type);
+    },
+  });
+  t.after(() => manager.shutdown());
+
+  const configured = [...definitions.values()];
+  await manager.spawn("/root", {
+    path: "/root/coordinator",
+    type: "coordinator",
+    task: "route",
+    wait: false,
+  });
+  assert.deepEqual(
+    manager.allowedTypes("/root", configured).map((type) => type.name),
+    ["coordinator", "tasker", "reviewer"],
+  );
+  assert.deepEqual(
+    manager.allowedTypes("/root/coordinator", configured).map((type) => type.name),
+    ["tasker"],
+  );
+
+  await manager.scope("/root/coordinator").spawn({
+    path: "relative-tasker",
+    type: "tasker",
+    task: "allowed relative child",
+    wait: false,
+  });
+  await manager.scope("/root/coordinator").spawn({
+    path: "/root/coordinator/absolute-tasker",
+    type: "tasker",
+    task: "allowed absolute child",
+    wait: false,
+  });
+  await assert.rejects(
+    manager.scope("/root/coordinator").spawn({
+      path: "review",
+      type: "reviewer",
+      task: "not allowed",
+      wait: false,
+    }),
+    /coordinator is not allowed to spawn child type reviewer/,
+  );
+  await assert.rejects(
+    manager.scope("/root/coordinator").spawn({
+      path: "/independent",
+      type: "tasker",
+      task: "no independent escape",
+      wait: false,
+    }),
+    /may address only its descendants/,
+  );
+  await assert.rejects(
+    manager.scope("/root/coordinator").spawn({
+      path: "/root/sibling",
+      type: "tasker",
+      task: "no sibling escape",
+      wait: false,
+    }),
+    /may address only its descendants/,
+  );
+
+  await manager.scope("/root").spawn({
+    path: "/independent",
+    type: "reviewer",
+    task: "root keeps normal delegation",
+    wait: false,
+  });
+  assert.deepEqual(manager.allowedTypes("/independent", configured), []);
+  await assert.rejects(
+    manager.scope("/independent").spawn({
+      path: "child",
+      type: "tasker",
+      task: "reviewers cannot spawn",
+      wait: false,
+    }),
+    /reviewer is not allowed to spawn child type tasker/,
+  );
+
+  manager.setLimits({ ...DEFAULT_MANAGER_SETTINGS, maxLevels: 2 });
+  await assert.rejects(
+    manager.scope("/root/coordinator/relative-tasker").spawn({
+      path: "too-deep-review",
+      type: "reviewer",
+      task: "depth remains the first failure",
+      wait: false,
+    }),
+    /depth limit/,
+  );
+});
+
+test("depth guard rejects the first over-limit fork and fresh root", async () => {
+  for (const rootPath of ["/root/task", "/task"]) {
+    const atRootLimit = fixture({ maxLevels: 1 });
+    await assert.rejects(
+      atRootLimit.manager.spawn("/root", {
+        path: rootPath,
+        type: "worker",
+        task: "work",
+        wait: false,
+      }),
+      /Agent depth limit reached/,
+    );
+    await atRootLimit.manager.shutdown();
+
+    const withOneChildLevel = fixture({ maxLevels: 2 });
+    try {
+      await withOneChildLevel.manager.spawn("/root", {
+        path: rootPath,
+        type: "worker",
+        task: "work",
+        wait: false,
+      });
+      await tick();
+      assert.equal(withOneChildLevel.drivers.get(rootPath)!.options.canSpawnChildren, false);
+      await assert.rejects(
+        withOneChildLevel.manager.spawn(rootPath, {
+          path: `${rootPath}/child`,
+          type: "worker",
+          task: "work",
+          wait: false,
+        }),
+        /Agent depth limit reached/,
+      );
+    } finally {
+      await withOneChildLevel.manager.shutdown();
     }
   }
 });

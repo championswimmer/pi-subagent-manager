@@ -30,6 +30,8 @@ export interface AgentType {
   /** Optional literal Nerd Font glyph; displayed only when the labs setting is enabled. */
   icon?: string;
   tools?: { allow?: string[]; block?: string[] };
+  /** Child agent type names this agent may spawn. Omitted/empty denies all; ["*"] allows all. */
+  allowedAgents?: string[];
   systemPrompt: string;
   filePath?: string;
   source?: "bundled" | "user" | "project";

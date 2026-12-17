@@ -875,6 +875,7 @@ const EDIT_MENU_ACTIONS = [
   "models",
   "modelSuggestions",
   "thinkingLevel",
+  "allowedAgents",
   "tools.allow",
   "tools.block",
   "color",
@@ -900,6 +901,7 @@ const EDIT_FIELD_LABELS: Record<EditMenuAction, string> = {
   models: "Models",
   modelSuggestions: "Model suggestions",
   thinkingLevel: "Thinking level",
+  allowedAgents: "Allowed child types",
   "tools.allow": "Allowed tools",
   "tools.block": "Blocked tools",
   color: "Color",
@@ -924,6 +926,8 @@ const EDIT_FIELD_HELP: Record<EditMenuAction, string> = {
   modelSuggestions:
     "Advisory display names to help pick a model. Not provider/model pins; never selected or required. One name per line; empty clears.",
   thinkingLevel: "Reasoning effort. Default follows the parent session.",
+  allowedAgents:
+    "Child agent types this definition may spawn. One name per line, or * for all configured types. Blank means no child types.",
   "tools.allow":
     "Pick session tools with checkboxes. Under Allowed (except blocked), an unset or empty allow list allows no tools.",
   "tools.block":
@@ -1025,6 +1029,8 @@ function editMenuLabel(action: EditMenuAction, draft: AgentType): string {
       return `modelSuggestions: ${sanitizeText(modelSuggestionLabel(draft.modelSuggestions))}`;
     case "thinkingLevel":
       return `thinkingLevel: ${sanitizeText(draft.thinkingLevel ?? "Default (inherit)")}`;
+    case "allowedAgents":
+      return `allowedAgents: ${sanitizeText(draft.allowedAgents?.join(", ") ?? "None")}`;
     case "tools.allow":
       return `tools.allow: ${sanitizeText(toolListMenuValue(draft.tools?.allow))}`;
     case "tools.block":
@@ -1393,6 +1399,18 @@ async function editAgentTypesDialog(
           if (!value) continue;
           if (value === "Default (inherit)") delete candidate.thinkingLevel;
           else candidate.thinkingLevel = value as AgentType["thinkingLevel"];
+        } else if (field === "allowedAgents") {
+          const prefill = (candidate.allowedAgents ?? []).join("\n");
+          const value = await dialogEditor(
+            ctx,
+            "Allowed child agent types (one per line, or * for all)",
+            prefill,
+          );
+          if (value === undefined || value === prefill || value === prefill.trim()) continue;
+          candidate.allowedAgents = value
+            .split("\n")
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0);
         } else if (field === "color") {
           const value = await selectAgentColor(ctx, candidate.color, candidate.name);
           if (value === AGENT_COLOR_CANCEL) continue;

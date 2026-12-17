@@ -590,7 +590,7 @@ export default function piSubagent(pi: ExtensionAPI): void {
     agentTools(
       requireManager,
       path,
-      () => store.list(),
+      () => requireManager().allowedTypes(path, store.list()),
       (type) => driverFactory.resolveAgentSettings(type, path),
     );
   const rootTools = toolsFor("/root");

@@ -48,14 +48,14 @@ The **Agents** widget above the input shows what's running. Open `/agents tree`,
 
 ### Bundled agents
 
-| Agent        | Use it for                              |
-| ------------ | --------------------------------------- |
-| `architect`  | Plans, tradeoffs, coordinating helpers  |
-| `coder`      | Implementation and debugging            |
-| `researcher` | Codebase and web research               |
-| `reviewer`   | Finding correctness and security issues |
-| `tasker`     | Small jobs and quick lookups            |
-| `writer`     | Drafting and editing prose              |
+| Agent        | Use it for                                           |
+| ------------ | ---------------------------------------------------- |
+| `architect`  | Plans, tradeoffs, coordinating helpers               |
+| `coder`      | Implementation and debugging                         |
+| `researcher` | Codebase and web research                            |
+| `reviewer`   | Finding correctness and security issues              |
+| `tasker`     | Routine logistics first; bounded coding tasks second |
+| `writer`     | Drafting and editing prose                           |
 
 They use your current model until you configure preferences. Open `/agents types` to change a role's model, tools, or instructions, or [add your own agent](https://github.com/championswimmer/pi-subagent-manager/blob/main/docs/custom-agents.md).
 

@@ -1,7 +1,7 @@
 ---
 name: researcher
 icon: ""
-description: Evidence-backed local/remote codebase and internet research; source verification, versioned citations, and decision-ready synthesis
+description: Trace and verify codebase or external evidence, then synthesize sourced findings.
 modelSuggestions:
   - sonnet-5.5
   - gpt-6.1-terra

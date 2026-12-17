@@ -81,6 +81,7 @@ test("bundled agents load cleanly, resolve their tools, and carry only advisory 
   for (const type of store.list()) {
     assert.equal(type.source, "bundled");
     assert.ok(type.description.trim() && type.systemPrompt.trim(), type.name);
+    assert.ok(type.description.length <= 160, `${type.name} description should stay compact`);
     assert.ok(type.thinkingLevel, `${type.name} sets a thinking level`);
     const { source: _source, ...withoutSource } = type;
     assert.deepEqual(
@@ -88,14 +89,24 @@ test("bundled agents load cleanly, resolve their tools, and carry only advisory 
       withoutSource,
     );
 
-    // Tool policy is an explicit allow-list that resolves against real tools; only architect delegates.
+    // Delegating definitions expose the controls matching their allowedAgents policy.
     const allow = type.tools?.allow ?? [];
     assert.deepEqual(Object.keys(type.tools ?? {}), ["allow"]);
     assert.deepEqual(selectTools(type.tools, available).sort(), [...allow].sort());
     assert.ok(allow.includes("agent_update") && allow.includes("agent_pause"), type.name);
     assert.deepEqual(
       allow.filter((name) => DELEGATION.includes(name)).sort(),
-      type.name === "architect" ? [...DELEGATION].sort() : [],
+      ["architect", "coder", "writer"].includes(type.name) ? [...DELEGATION].sort() : [],
+    );
+    assert.deepEqual(
+      type.allowedAgents,
+      type.name === "architect"
+        ? ["coder", "reviewer", "researcher", "writer"]
+        : type.name === "coder"
+          ? ["tasker"]
+          : type.name === "writer"
+            ? ["researcher"]
+            : undefined,
     );
 
     // Suggestions are display aliases, never model pins, and never affect selection.
@@ -179,12 +190,34 @@ test("bundled roles keep the requested generic model suggestions in order", (t) 
 test("bundled routing distinguishes bounded tasks from complex implementation", (t) => {
   const store = new ConfigStore(fixture(t));
   const tasker = store.get("tasker");
-  for (const term of [/coding/i, /script/i, /SQL/i, /database/i, /git/i]) {
-    assert.match(tasker.description, term);
+  assert.match(tasker.description, /primary.*routine|routine.*primary/i);
+  assert.match(tasker.description, /secondary.*bounded coding/i);
+  for (const term of [
+    /routine logistical operations/i,
+    /coding/i,
+    /script/i,
+    /SQL/i,
+    /git/i,
+    /cleanup/i,
+  ]) {
     assert.match(tasker.systemPrompt, term);
   }
-  assert.match(store.get("coder").description, /complex or long-running/i);
-  assert.match(store.get("architect").systemPrompt, /bounded coding.*tasker/i);
+  assert.match(tasker.systemPrompt, /exact targets/i);
+  assert.match(tasker.systemPrompt, /unrelated files.*user work.*broad or unapproved deletion/i);
+  assert.match(tasker.systemPrompt, /verify the result/i);
+  assert.match(store.get("coder").description, /complex.*sustained|sustained.*coding/i);
+  assert.match(store.get("coder").systemPrompt, /delegate bounded coding.*tasker.*depth permit/i);
+  assert.match(
+    store.get("coder").systemPrompt,
+    /maximum depth.*complete the bounded work yourself/i,
+  );
+  assert.match(store.get("architect").systemPrompt, /route implementation through coder/i);
+  assert.match(
+    store.get("architect").systemPrompt,
+    /Coder may delegate bounded subwork to tasker only when the configured depth permits/i,
+  );
+  assert.match(store.get("architect").systemPrompt, /Temporary plan or handoff artifacts/i);
+  assert.ok(store.get("architect").tools?.allow?.includes("write"));
 });
 
 test("a missing bundled directory disables packaged defaults without dropping user agents", (t) => {
