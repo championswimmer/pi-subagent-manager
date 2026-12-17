@@ -6,6 +6,15 @@ import type { AgentType, ResolvedAgentSettings, ThreadView } from "../types.ts";
 
 const path = Type.String({ description: "Absolute agent path, or name relative to the caller" });
 const text = Type.String({ minLength: 1 });
+const agentTypesOutput = Type.Array(
+  Type.Object({
+    name: Type.String(),
+    description: Type.String(),
+    model: Type.Optional(Type.String()),
+    thinkingLevel: Type.Optional(Type.String()),
+    error: Type.Optional(Type.String()),
+  }),
+);
 function compact(thread: ThreadView): ThreadView & { outputTruncated?: boolean } {
   if (thread.output && thread.output.length > 16000)
     return { ...thread, output: thread.output.slice(0, 16000), outputTruncated: true };
@@ -31,11 +40,13 @@ export function agentTools(
     description: string,
     parameters: any,
     execute: (params: any, signal?: AbortSignal) => Promise<any> | any,
+    outputSchema?: object,
   ): ToolDefinition => ({
     name,
     label: name,
     description,
     parameters,
+    ...(outputSchema ? { outputSchema } : {}),
     execute: async (_id, params, signal) => execute(params, signal),
   });
   return [
@@ -76,8 +87,10 @@ export function agentTools(
             },
           ],
           details: entries,
+          structuredContent: entries,
         };
       },
+      agentTypesOutput,
     ),
     make(
       "agent_spawn",

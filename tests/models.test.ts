@@ -134,6 +134,8 @@ test("agent_types exposes only names, descriptions and resolved settings in comp
       ].join("\n"),
     },
   ]);
+  assert.deepEqual(output.structuredContent, output.details);
+  assert.equal((tool.outputSchema as { type?: string }).type, "array");
   assert.deepEqual(types, before);
   types[0]!.description = "Updated description";
   const updated = await tool.execute("reload", {}, undefined, undefined, {} as never);
@@ -177,5 +179,6 @@ test("agent_types keeps unavailable entries without failing the whole listing an
   types = [];
   const empty = await tool.execute("empty", {}, undefined, undefined, {} as never);
   assert.deepEqual(empty.details, []);
+  assert.deepEqual(empty.structuredContent, []);
   assert.deepEqual(empty.content, [{ type: "text", text: "No agent types available." }]);
 });
