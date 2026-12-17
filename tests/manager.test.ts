@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { ThreadManager } from "../src/orch/manager.ts";
+import { agentTools } from "../src/orch/tools.ts";
 import { DEFAULT_MANAGER_SETTINGS } from "../src/prefs/settings.ts";
 import { TranscriptChannel } from "../src/orch/transcript.ts";
 import type {
@@ -297,6 +298,77 @@ test("caller definition policy controls discovery and every relative, absolute a
     }),
     /depth limit/,
   );
+});
+
+test("agent_types invocation filters text and structured results by the frozen caller policy", async (t) => {
+  const definitions = new Map<string, AgentType>([
+    ["coordinator", { ...workerType, name: "coordinator", allowedAgents: ["tasker"] }],
+    ["tasker", { ...workerType, name: "tasker", allowedAgents: [] }],
+    ["reviewer", { ...workerType, name: "reviewer" }],
+    ["wildcard", { ...workerType, name: "wildcard", allowedAgents: ["*"] }],
+  ]);
+  let manager!: ThreadManager;
+  const toolsFor = (path: string) =>
+    agentTools(
+      () => manager,
+      path,
+      () => manager.allowedTypes(path, [...definitions.values()]),
+      (type) => ({ model: `test/${type.name}`, thinkingLevel: "low" }),
+    );
+  const { manager: instance, drivers } = fixture({
+    maxLevels: 4,
+    getType: (name) => structuredClone(definitions.get(name)!),
+    toolsFor,
+  });
+  manager = instance;
+  t.after(() => manager.shutdown());
+
+  const spawn = async (caller: string, path: string, type: string) => {
+    await manager.spawn(caller, { path, type, task: `Run ${type}`, wait: false });
+    await tick();
+  };
+  await spawn("/root", "/root/coordinator", "coordinator");
+  await spawn("/root/coordinator", "/root/coordinator/tasker", "tasker");
+  await spawn("/root", "/root/wildcard", "wildcard");
+  await spawn("/root", "/independent", "coordinator");
+
+  const invoke = async (path: string) => {
+    const tool = (path === "/root" ? toolsFor(path) : drivers.get(path)!.options.tools).find(
+      (entry) => entry.name === "agent_types",
+    )!;
+    return tool.execute(`types-${path}`, {}, undefined, undefined, {} as never);
+  };
+  const names = (value: unknown) => (value as { name: string }[]).map((entry) => entry.name);
+
+  const root = await invoke("/root");
+  assert.deepEqual(names(root.details), [...definitions.keys()]);
+  assert.deepEqual(names(root.structuredContent), [...definitions.keys()]);
+  assert.match((root.content[0] as { text: string }).text, /coordinator[\s\S]*reviewer/);
+
+  definitions.get("coordinator")!.allowedAgents = ["reviewer"];
+  for (const path of ["/root/coordinator", "/independent"]) {
+    const output = await invoke(path);
+    assert.deepEqual(names(output.details), ["tasker"], path);
+    assert.deepEqual(names(output.structuredContent), ["tasker"], path);
+    const text = (output.content[0] as { text: string }).text;
+    assert.match(text, /tasker/);
+    assert.doesNotMatch(text, /reviewer|wildcard|coordinator/);
+  }
+  assert.deepEqual(names((await invoke("/root/wildcard")).details), [...definitions.keys()]);
+  const none = await invoke("/root/coordinator/tasker");
+  assert.deepEqual(none.details, []);
+  assert.deepEqual(none.structuredContent, []);
+  assert.equal((none.content[0] as { text: string }).text, "No agent types available.");
+
+  manager.setLimits({ ...DEFAULT_MANAGER_SETTINGS, maxLevels: 2 });
+  const depthBlocked = await invoke("/root/coordinator");
+  assert.deepEqual(depthBlocked.details, []);
+  assert.deepEqual(depthBlocked.structuredContent, []);
+  assert.equal((depthBlocked.content[0] as { text: string }).text, "No agent types available.");
+  assert.deepEqual(names((await invoke("/root")).details), [...definitions.keys()]);
+
+  manager.setLimits({ ...DEFAULT_MANAGER_SETTINGS, maxLevels: 1 });
+  assert.deepEqual((await invoke("/root")).details, []);
 });
 
 test("depth guard rejects the first over-limit fork and fresh root", async () => {

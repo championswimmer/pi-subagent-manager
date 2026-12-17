@@ -184,6 +184,88 @@ text("CHILD_TOOL_PARITY_OK");`;
 }
 
 test(
+  "agent_types stays filtered through child provider and codemode result adapters",
+  { timeout: 30000 },
+  async () => {
+    const coordinator = `---
+name: coordinator
+description: Coordinate work
+allowedAgents: [tasker]
+tools:
+  allow: [agent_types, codemode]
+---
+Coordinate.
+`;
+    await withOfflineHarness(
+      {
+        agentFiles: {
+          coordinator,
+          tasker: "---\nname: tasker\ndescription: Execute tasks\nallowedAgents: []\n---\nWork.\n",
+          reviewer: "---\nname: reviewer\ndescription: Review work\n---\nReview.\n",
+        },
+        extensionFactories: [createCodemodeExtension()],
+        onRequest(request) {
+          if (!request.path)
+            return request.pathCall === 1
+              ? reply("agent_spawn", {
+                  path: "filtered-types",
+                  type: "coordinator",
+                  task: "Inspect available agent types",
+                  wait: true,
+                })
+              : reply();
+          if (request.pathCall === 1) {
+            assert.ok(request.toolNames.includes("agent_types"));
+            return reply("agent_types");
+          }
+          if (request.pathCall === 2) {
+            assert.match(request.messagesText, /tasker/);
+            assert.doesNotMatch(request.messagesText, /reviewer|coordinator \(test\//);
+            return reply("codemode", {
+              code: `const types = await tools.agent_types({});
+if (!Array.isArray(types)) throw new Error("structured result lost");
+const names = types.map(type => type.name);
+if (names.length !== 1 || names[0] !== "tasker") throw new Error("worker discovery leaked: " + names.join(","));
+text("FILTERED_CODEMODE_OK");`,
+            });
+          }
+          assert.match(request.messagesText, /FILTERED_CODEMODE_OK/);
+          return reply();
+        },
+      },
+      async ({ cwd, open, errors }) => {
+        const session = await open(SessionManager.create(cwd));
+        session.setActiveToolsByName([...session.getActiveToolNames(), "codemode"]);
+        const definition = session.getToolDefinition("agent_types")!;
+        const root = await definition.execute(
+          "root-agent-types",
+          {},
+          undefined,
+          undefined,
+          session.extensionRunner.createToolContext("root-agent-types", undefined),
+        );
+        const rootNames = (root.details as { name: string }[]).map((entry) => entry.name);
+        assert.deepEqual([...rootNames].sort(), [
+          "architect",
+          "coder",
+          "coordinator",
+          "researcher",
+          "reviewer",
+          "tasker",
+          "writer",
+        ]);
+        assert.deepEqual(root.structuredContent, root.details);
+        const rootText = (root.content[0] as { text: string }).text;
+        for (const name of rootNames) assert.match(rootText, new RegExp(`^${name} \\(`, "m"));
+
+        await session.prompt("Check worker discovery");
+        assert.deepEqual(errors, []);
+      },
+    );
+  },
+);
+
+test(
   "detached children and grandchildren inherit tools while unsafe model-only forwarding fails closed",
   { timeout: 30000 },
   async () => {

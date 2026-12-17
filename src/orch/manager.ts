@@ -220,13 +220,24 @@ export class ThreadManager {
       stop: (path, wakeParent) => this.stop(caller, path, wakeParent),
     };
   }
-  /** Discovery is filtered using the same frozen caller definition as spawn authorization. */
+  private canSpawnChildren(path: string): boolean {
+    const segments = path.slice(1).split("/");
+    if (this.options.maxLevels === undefined && this.options.maxDepth !== undefined) {
+      // A main root may still start an independent agent at maxDepth 0; worker
+      // callers can only continue beneath their own path.
+      return path === "/root" || segments.length - 1 < this.options.maxDepth;
+    }
+    const level = segments.length + (segments[0] === "root" ? 0 : 1);
+    return level < (this.options.maxLevels ?? DEFAULT_MANAGER_SETTINGS.maxLevels);
+  }
+
+  /** Discovery uses the caller's frozen definition and current delegation capacity. */
   allowedTypes(caller: string, configured: AgentType[]): AgentType[] {
     caller = canonicalPath(caller);
-    if (caller === "/root") return structuredClone(configured);
-    return allowedAgentTypes(this.record(caller).definition, configured).map((type) =>
-      structuredClone(type),
-    );
+    const definition = caller === "/root" ? undefined : this.record(caller).definition;
+    if (!this.canSpawnChildren(caller)) return [];
+    if (!definition) return structuredClone(configured);
+    return allowedAgentTypes(definition, configured).map((type) => structuredClone(type));
   }
 
   get(path: string, caller = "/root"): ThreadView {
@@ -832,15 +843,9 @@ export class ThreadManager {
             if (!parentRecord.driver) await this.ensureDriver(parentRecord, readOnly);
           }
           const parentSessionFile = this.lexicalParentSessionFile(record);
-          const segments = record.view.path.slice(1).split("/");
-          const level = segments.length + (segments[0] === "root" ? 0 : 1);
-          const canSpawnChildren =
-            this.options.maxLevels === undefined && this.options.maxDepth !== undefined
-              ? segments.length - 1 < this.options.maxDepth
-              : level < (this.options.maxLevels ?? DEFAULT_MANAGER_SETTINGS.maxLevels);
           const options: DriverOptions = {
             path: record.view.path,
-            canSpawnChildren,
+            canSpawnChildren: this.canSpawnChildren(record.view.path),
             type: record.definition,
             inherited: record.inherited,
             inheritedContextEntries: record.inheritedContextEntries,
