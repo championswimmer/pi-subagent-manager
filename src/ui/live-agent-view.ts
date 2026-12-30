@@ -76,9 +76,6 @@ export class LiveAgentView {
     object,
     { width: number; detail: TranscriptDetail; lines: string[] }
   >();
-  /** Markdown lines of the last frame and of the current one, so that stale text is dropped. */
-  private markdownCache = new Map<string, string[]>();
-  private markdownUsed = new Map<string, string[]>();
   private scroll: ScrollView;
   private content: string[] = [];
   private restoreViewport = true;
@@ -252,7 +249,6 @@ export class LiveAgentView {
   invalidate(): void {
     this.cache = new WeakMap();
     this.toolCache.clear();
-    this.markdownCache.clear();
     this.input.invalidate();
   }
 
@@ -345,17 +341,6 @@ export class LiveAgentView {
 
   /** Use the same themed Markdown (including code highlighting) as pi's main transcript. */
   private markdown(value: string, width: number, thinking = false): string[] {
-    // By text, not by message: a running agent replaces all message objects at each step.
-    const key = `${width}:${thinking}:${value}`;
-    const lines =
-      this.markdownUsed.get(key) ??
-      this.markdownCache.get(key) ??
-      this.formatMarkdown(value, width, thinking);
-    this.markdownUsed.set(key, lines);
-    return lines;
-  }
-
-  private formatMarkdown(value: string, width: number, thinking: boolean): string[] {
     return new Markdown(
       text(value),
       0,
@@ -403,7 +388,11 @@ export class LiveAgentView {
       const block = object(value);
       if (block?.type === "toolCall")
         return this.tool(String(block.id), String(block.name), block.arguments, width);
-      return this.pad(this.blockLines(value, inner));
+      const cached = block && this.cache.get(block);
+      if (cached && cached.width === width && cached.detail === this.detail) return cached.lines;
+      const lines = this.pad(this.blockLines(value, inner));
+      if (block) this.cache.set(block, { width, detail: this.detail, lines });
+      return lines;
     });
   }
 
@@ -581,8 +570,6 @@ export class LiveAgentView {
             : " No retained messages yet.",
         );
     }
-    this.markdownCache = this.markdownUsed;
-    this.markdownUsed = new Map();
     this.content = body;
     const bodyHeight = Math.max(0, height - 4);
     this.scroll.updateLayout(body.length, bodyHeight, () => this.scheduleRender());
