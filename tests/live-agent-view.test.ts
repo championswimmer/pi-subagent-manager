@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { getMarkdownTheme, initTheme, type Theme } from "@earendil-works/pi-coding-agent";
+import {
+  getMarkdownTheme,
+  initTheme,
+  ToolExecutionComponent,
+  type Theme,
+} from "@earendil-works/pi-coding-agent";
 import {
   CURSOR_MARKER,
   Markdown,
@@ -1000,6 +1005,62 @@ test("burst updates coalesce renders and disposed/older subscriptions cannot rep
   live.emit(snapshot({ revision: 101 }));
   await tick();
   assert.equal(live.renders, stopped);
+});
+
+test("scrolling and new steps reuse formatted messages, also with tool calls", async () => {
+  const messages = Array.from({ length: 20 }, (_, index) => ({
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: `Thinking **${index}**` },
+      { type: "text", text: `Text **${index}**` },
+      { type: "toolCall", id: `t${index}`, name: "read", arguments: { path: "a.txt" } },
+    ],
+    timestamp: index,
+  })) as unknown as AgentMessage[];
+  const live = launch(snapshot({ messages }));
+  const render = Markdown.prototype.render;
+  const renderTool = ToolExecutionComponent.prototype.render;
+  let formatted = 0;
+  let tools = 0;
+  Markdown.prototype.render = function (width) {
+    formatted++;
+    return render.call(this, width);
+  };
+  ToolExecutionComponent.prototype.render = function (width) {
+    tools++;
+    return renderTool.call(this, width);
+  };
+  const frame = (width = 80) => {
+    formatted = tools = 0;
+    live.view.render(width);
+    return formatted;
+  };
+  try {
+    await tick();
+    assert.equal(frame(), 40, "the first frame formats each block");
+    live.view.handleMouse({ type: "wheel", wheelDelta: -3 } as never);
+    assert.equal(frame(), 0, "a scroll formats nothing");
+
+    // Each finished step of a running agent brings a copy of all messages.
+    const text = { role: "assistant", content: [{ type: "text", text: "New" }], timestamp: 99 };
+    const next = [...structuredClone(messages), text as never];
+    let reads = 0;
+    Object.defineProperty(next[0], "timestamp", { enumerable: true, get: () => reads++ && 0 });
+    live.emit(snapshot({ revision: 1, messages: next }));
+    assert.equal(frame(), 1, "a new message formats only itself");
+    assert.equal(tools, 0, "a new message renders no old tool call");
+    reads = 0;
+    live.emit(snapshot({ revision: 2, messages: next }));
+    assert.equal(reads, 0, "streaming text, with the same list, compares no messages");
+
+    assert.equal(frame(60), 41, "another width formats all blocks again");
+    live.view.invalidate();
+    assert.equal(frame(60), 41, "another theme formats all blocks again");
+  } finally {
+    Markdown.prototype.render = render;
+    ToolExecutionComponent.prototype.render = renderTool;
+    live.view.dispose();
+  }
 });
 
 test("retry ignores old callbacks and close cleans up late async attachment", async () => {

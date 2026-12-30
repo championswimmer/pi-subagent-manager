@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import {
@@ -63,6 +64,8 @@ function json(value: unknown): string {
 /** Live transcript and manual steering. Reuse trusted pi built-ins; strip untrusted controls. */
 export class LiveAgentView {
   private snapshot: TranscriptSnapshot | undefined;
+  /** The message list of the last snapshot, as it came. Streaming updates bring the same list. */
+  private source: TranscriptSnapshot["messages"] | undefined;
   private error: string | undefined;
   private disposed = false;
   private attachment = 0;
@@ -204,7 +207,16 @@ export class LiveAgentView {
     )
       return;
     if (snapshot.generation !== this.snapshot?.generation) this.toolCache.clear();
-    this.snapshot = snapshot;
+    // Each step of a running agent brings copies of all messages. Keep the known objects: the caches use them.
+    const known = this.snapshot?.messages ?? [];
+    const messages =
+      snapshot.messages === this.source
+        ? known
+        : snapshot.messages.map((message, index) =>
+            isDeepStrictEqual(message, known[index]) ? known[index]! : message,
+          );
+    this.source = snapshot.messages;
+    this.snapshot = { ...snapshot, messages };
     this.error = snapshot.error;
     this.syncProgress();
     this.scheduleRender();
@@ -376,7 +388,11 @@ export class LiveAgentView {
       const block = object(value);
       if (block?.type === "toolCall")
         return this.tool(String(block.id), String(block.name), block.arguments, width);
-      return this.pad(this.blockLines(value, inner));
+      const cached = block && this.cache.get(block);
+      if (cached && cached.width === width && cached.detail === this.detail) return cached.lines;
+      const lines = this.pad(this.blockLines(value, inner));
+      if (block) this.cache.set(block, { width, detail: this.detail, lines });
+      return lines;
     });
   }
 
