@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import {
@@ -63,6 +64,8 @@ function json(value: unknown): string {
 /** Live transcript and manual steering. Reuse trusted pi built-ins; strip untrusted controls. */
 export class LiveAgentView {
   private snapshot: TranscriptSnapshot | undefined;
+  /** The message list of the last snapshot, as it came. Streaming updates bring the same list. */
+  private source: TranscriptSnapshot["messages"] | undefined;
   private error: string | undefined;
   private disposed = false;
   private attachment = 0;
@@ -73,6 +76,9 @@ export class LiveAgentView {
     object,
     { width: number; detail: TranscriptDetail; lines: string[] }
   >();
+  /** Markdown lines of the last frame and of the current one, so that stale text is dropped. */
+  private markdownCache = new Map<string, string[]>();
+  private markdownUsed = new Map<string, string[]>();
   private scroll: ScrollView;
   private content: string[] = [];
   private restoreViewport = true;
@@ -204,7 +210,16 @@ export class LiveAgentView {
     )
       return;
     if (snapshot.generation !== this.snapshot?.generation) this.toolCache.clear();
-    this.snapshot = snapshot;
+    // Each step of a running agent brings copies of all messages. Keep the known objects: the caches use them.
+    const known = this.snapshot?.messages ?? [];
+    const messages =
+      snapshot.messages === this.source
+        ? known
+        : snapshot.messages.map((message, index) =>
+            isDeepStrictEqual(message, known[index]) ? known[index]! : message,
+          );
+    this.source = snapshot.messages;
+    this.snapshot = { ...snapshot, messages };
     this.error = snapshot.error;
     this.syncProgress();
     this.scheduleRender();
@@ -237,6 +252,7 @@ export class LiveAgentView {
   invalidate(): void {
     this.cache = new WeakMap();
     this.toolCache.clear();
+    this.markdownCache.clear();
     this.input.invalidate();
   }
 
@@ -329,6 +345,17 @@ export class LiveAgentView {
 
   /** Use the same themed Markdown (including code highlighting) as pi's main transcript. */
   private markdown(value: string, width: number, thinking = false): string[] {
+    // By text, not by message: a running agent replaces all message objects at each step.
+    const key = `${width}:${thinking}:${value}`;
+    const lines =
+      this.markdownUsed.get(key) ??
+      this.markdownCache.get(key) ??
+      this.formatMarkdown(value, width, thinking);
+    this.markdownUsed.set(key, lines);
+    return lines;
+  }
+
+  private formatMarkdown(value: string, width: number, thinking: boolean): string[] {
     return new Markdown(
       text(value),
       0,
@@ -554,6 +581,8 @@ export class LiveAgentView {
             : " No retained messages yet.",
         );
     }
+    this.markdownCache = this.markdownUsed;
+    this.markdownUsed = new Map();
     this.content = body;
     const bodyHeight = Math.max(0, height - 4);
     this.scroll.updateLayout(body.length, bodyHeight, () => this.scheduleRender());
