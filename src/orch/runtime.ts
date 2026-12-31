@@ -555,14 +555,17 @@ export function createDriverFactory(
       if (native) runtime.registerNativeProvider(native);
       if (config) runtime.registerProvider(providerId, config);
     }
+    // The startup signal belongs to one run and stays aborted after a stop, so each
+    // prompt of a reused driver gets its own signal.
+    let runSignal: AbortSignal | undefined = options.signal;
     const mirrorRuntimeAuth = async (providerId: string) => {
-      options.signal.throwIfAborted();
+      const signal = runSignal;
+      signal?.throwIfAborted();
       if (ctx.modelRegistry.getProviderAuthStatus(providerId).source !== "runtime") return;
       const apiKey = await ctx.modelRegistry.getApiKeyForProvider(providerId);
-      options.signal.throwIfAborted();
-      if (apiKey !== undefined)
-        await runtime.setRuntimeApiKey(providerId, apiKey, { signal: options.signal });
-      options.signal.throwIfAborted();
+      signal?.throwIfAborted();
+      if (apiKey !== undefined) await runtime.setRuntimeApiKey(providerId, apiKey, { signal });
+      signal?.throwIfAborted();
     };
     const resolveRuntimeModel = async (
       providerId: string | undefined,
@@ -956,6 +959,7 @@ export function createDriverFactory(
       throw error;
     }
     diagnosticsInitialized = true;
+    runSignal = undefined;
     const streamFunction = session.agent.streamFunction;
     const mailbox = new DurableMailbox(sessionManager);
     const emitCheckpoint = () =>
@@ -1342,6 +1346,7 @@ export function createDriverFactory(
     let disposed = false;
     let running = false;
     let aborted = false;
+    let runController: AbortController | undefined;
     // Compaction can replace session.messages during a prompt, invalidating any saved index.
     const promptResult: { lastAssistant?: AssistantMessage } = {};
     const getLastAssistant = () => promptResult.lastAssistant;
@@ -1454,6 +1459,8 @@ export function createDriverFactory(
         running = true;
         acceptingFollowUps = true;
         aborted = false;
+        runController = new AbortController();
+        runSignal = runController.signal;
         promptResult.lastAssistant = undefined;
         finalOutput = "";
         try {
@@ -1477,6 +1484,8 @@ export function createDriverFactory(
           updateResolved();
           acceptingFollowUps = false;
           running = false;
+          runController = undefined;
+          runSignal = undefined;
         }
       },
       async steer(message) {
@@ -1525,6 +1534,7 @@ export function createDriverFactory(
       async abort() {
         if (disposed) return;
         if (running) aborted = true;
+        runController?.abort();
         clearPromptQueues();
         if (!abortPromise)
           abortPromise = session.abort().finally(() => {
